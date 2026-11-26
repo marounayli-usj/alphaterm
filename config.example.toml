@@ -1,0 +1,61 @@
+# alphaterm configuration: ~/.config/alphaterm/config.toml
+# Every setting is optional. Reload with Ctrl+Shift+F5, open this file with Ctrl+Shift+F2.
+
+scrollback = 10000
+# "auto", "vulkan", "gl" or (Windows) "dx12"
+gpu_backend = "auto"
+
+[font]
+family = "JetBrainsMono Nerd Font"
+size = 11.0
+# Tab bar, folder panel and status bar
+ui_size = 10.0
+
+[window]
+opacity = 0.92
+blur = true
+padding = 10
+width = 1200
+height = 760
+
+[cursor]
+# "beam", "block" or "underline"
+shape = "beam"
+blink = true
+stop_blinking_after = 15.0
+
+[sidebar]
+visible = true
+width = 250
+show_hidden = true
+# Opened by the button next to the folder name ("dolphin", "nemo", ...).
+file_manager = "dolphin"
+# Editor for text files dragged from the panel onto a terminal. Empty: $VISUAL, $EDITOR,
+# then nano or vim.
+editor = ""
+
+[shell]
+# program = "/bin/bash"
+# Adds command blocks and working-directory tracking to bash.
+integration = true
+
+# Tokyo Night
+[colors]
+background = "#1a1b26"
+foreground = "#c0caf5"
+cursor = "#c0caf5"
+cursor_text = "#1a1b26"
+selection_background = "#283457"
+selection_foreground = "#c0caf5"
+url = "#73daca"
+accent = "#7aa2f7"
+chrome_background = "#16161e"
+chrome_highlight = "#292e42"
+chrome_dim = "#565f89"
+success = "#9ece6a"
+error = "#f7768e"
+running = "#7aa2f7"
+palette = [
+  "#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+  "#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5",
+]

@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=alphaterm
+GenericName=Terminal
+Comment=GPU terminal with tabs, splits, a folder panel and command blocks
+Exec=alphaterm %f
+Icon=alphaterm
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;cmd;terminal;
+MimeType=text/x-shellscript;application/x-shellscript;
+StartupWMClass=alphaterm
+StartupNotify=true
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=alphaterm
