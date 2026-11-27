@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Straight-alpha sRGB color with components in `0.0..=1.0`.
 pub type Color = [f32; 4];
@@ -52,6 +52,12 @@ pub struct Config {
     pub scrollback: usize,
     /// Wgpu backend: "auto", "vulkan" or "gl".
     pub gpu_backend: String,
+    /// The active profile, "" for none. Its `[profiles.<name>]` settings are already merged in.
+    #[serde(skip)]
+    pub profile: String,
+    /// Names of all `[profiles.<name>]` sections, in file order.
+    #[serde(skip)]
+    pub profile_names: Vec<String>,
 }
 
 impl Default for Config {
@@ -65,6 +71,8 @@ impl Default for Config {
             colors: ColorsConfig::default(),
             scrollback: 10_000,
             gpu_backend: "auto".into(),
+            profile: String::new(),
+            profile_names: Vec::new(),
         }
     }
 }
@@ -155,7 +163,7 @@ impl Default for ShellConfig {
 }
 
 /// Colors as written in the config file.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ColorsConfig {
     pub background: String,
@@ -261,18 +269,102 @@ pub fn config_path() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| PathBuf::from("~/.config")).join("alphaterm/config.toml")
 }
 
-pub fn load() -> Config {
+/// Load the config file. `profile` picks the profile to layer over the base settings: `None`
+/// for the one named by the file's top-level `profile` key, `Some("")` for none.
+pub fn load(profile: Option<&str>) -> Config {
     let path = config_path();
-    match std::fs::read_to_string(&path) {
-        Ok(text) => match toml::from_str::<Config>(&text) {
-            Ok(cfg) => cfg,
-            Err(err) => {
-                log::error!("Invalid config {}: {err}", path.display());
-                Config::default()
-            },
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    parse(&text, profile).unwrap_or_else(|err| {
+        log::error!("Invalid config {}: {err}", path.display());
+        Config::default()
+    })
+}
+
+/// Parse config text; see [`load`]. A broken or unknown profile is logged and skipped rather
+/// than discarding the whole file.
+pub fn parse(text: &str, profile: Option<&str>) -> Result<Config, String> {
+    let mut root: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+    let profiles = match root.remove("profiles") {
+        Some(toml::Value::Table(t)) => t,
+        Some(_) => {
+            log::warn!("`profiles` must be a table of [profiles.<name>] sections");
+            toml::Table::new()
         },
-        Err(_) => Config::default(),
+        None => toml::Table::new(),
+    };
+    let default = root.remove("profile");
+    let wanted = match profile {
+        Some(name) => name.to_string(),
+        None => default.as_ref().and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+    };
+    let mut active = String::new();
+    if !wanted.is_empty() {
+        let found = profiles.get_key_value(&wanted).or_else(|| profiles.iter().find(|(k, _)| k.eq_ignore_ascii_case(&wanted)));
+        match found {
+            Some((name, toml::Value::Table(overrides))) => {
+                let mut overrides = overrides.clone();
+                match expand_theme(&mut overrides) {
+                    Ok(()) => {
+                        merge(&mut root, overrides);
+                        active = name.clone();
+                    },
+                    Err(err) => log::warn!("Profile {name:?}: {err}"),
+                }
+            },
+            Some((name, _)) => log::warn!("Profile {name:?} must be a [profiles.{name}] table"),
+            None => log::warn!("Unknown profile {wanted:?}"),
+        }
     }
+    let mut cfg: Config = toml::Value::Table(root).try_into().map_err(|e: toml::de::Error| e.to_string())?;
+    cfg.profile = active;
+    cfg.profile_names = profiles.keys().cloned().collect();
+    Ok(cfg)
+}
+
+/// Deep-merge `over` into `base`: tables are merged key by key, anything else replaces.
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    for (key, value) in over {
+        match value {
+            toml::Value::Table(over) => match base.get_mut(&key) {
+                Some(toml::Value::Table(inner)) => merge(inner, over),
+                _ => {
+                    base.insert(key, toml::Value::Table(over));
+                },
+            },
+            value => {
+                base.insert(key, value);
+            },
+        }
+    }
+}
+
+/// Replace a profile's `theme = "<preset>"` with that preset's colors, under any `[colors]`
+/// keys the profile also sets.
+fn expand_theme(profile: &mut toml::Table) -> Result<(), String> {
+    let Some(theme) = profile.remove("theme") else { return Ok(()) };
+    let name = theme.as_str().ok_or("`theme` must be a string")?;
+    let preset = PRESETS
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| format!("unknown theme {name:?}"))?;
+    let toml::Value::Table(mut colors) = toml::Value::try_from(preset.colors()).map_err(|e| e.to_string())? else {
+        return Err("theme colors are not a table".into());
+    };
+    match profile.remove("colors") {
+        Some(toml::Value::Table(own)) => merge(&mut colors, own),
+        Some(_) => return Err("`colors` must be a table".into()),
+        None => {},
+    }
+    profile.insert("colors".into(), toml::Value::Table(colors));
+    Ok(())
+}
+
+/// A name for a new profile that is not taken yet.
+pub fn new_profile_name(taken: &[String]) -> String {
+    (1..)
+        .map(|n| format!("Profile {n}"))
+        .find(|name| !taken.iter().any(|t| t.eq_ignore_ascii_case(name)))
+        .expect("unbounded")
 }
 
 pub const DEFAULT_CONFIG: &str = include_str!("../config.example.toml");
@@ -430,49 +522,197 @@ impl Preset {
 }
 
 /// Write the appearance settings into the config file, keeping everything else (including
-/// comments) as it is.
+/// comments) as it is. With a profile active they go into its `[profiles.<name>]` section.
 pub fn save_appearance(cfg: &Config) -> Result<(), String> {
-    use toml_edit::{value, Array, DocumentMut, Item, Table};
+    update_file(|text| appearance_doc(text, cfg))
+}
+
+/// Make `name` the profile new windows start with ("" for none).
+pub fn save_default_profile(name: &str) -> Result<(), String> {
+    update_file(|text| default_profile_doc(text, name))
+}
+
+fn update_file(edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
     let path = config_path();
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-
-    fn table<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut Table {
-        if !doc.contains_table(name) {
-            doc.insert(name, Item::Table(Table::new()));
-        }
-        doc[name].as_table_mut().expect("table")
+    let new = edit(&text)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let font = table(&mut doc, "font");
-    font["family"] = value(cfg.font.family.clone());
-    font["size"] = value(cfg.font.size as f64);
-    let window = table(&mut doc, "window");
-    window["opacity"] = value((cfg.window.opacity as f64 * 100.0).round() / 100.0);
-    window["blur"] = value(cfg.window.blur);
-    window["padding"] = value(cfg.window.padding.round() as i64);
-    let cursor = table(&mut doc, "cursor");
-    cursor["shape"] = value(cfg.cursor.shape.clone());
-    cursor["blink"] = value(cfg.cursor.blink);
-    let colors = table(&mut doc, "colors");
+    std::fs::write(&path, new).map_err(|e| e.to_string())
+}
+
+fn sub_table<'a>(parent: &'a mut dyn toml_edit::TableLike, name: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+    parent
+        .entry(name)
+        .or_insert(toml_edit::Item::Table(toml_edit::Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(|| format!("`{name}` in config.toml is not a table"))
+}
+
+fn default_profile_doc(text: &str, name: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    set_default_profile(&mut doc, name);
+    Ok(doc.to_string())
+}
+
+/// Set the top-level `profile` key. An existing key is changed in place (never removed) so
+/// comments above it stay; "" means no profile.
+fn set_default_profile(doc: &mut toml_edit::DocumentMut, name: &str) {
+    match doc.get_mut("profile") {
+        Some(item) => *item = toml_edit::value(name),
+        None if !name.is_empty() => {
+            doc.insert("profile", toml_edit::value(name));
+        },
+        None => {},
+    }
+}
+
+/// The table settings are written to: `[profiles.<profile>]`, created if needed, or the
+/// top level for `profile` "".
+fn section<'a>(doc: &'a mut toml_edit::DocumentMut, profile: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+    use toml_edit::{Item, Table};
+    if profile.is_empty() {
+        return Ok(doc.as_table_mut());
+    }
+    let profiles = doc
+        .entry("profiles")
+        .or_insert_with(|| {
+            // No bare [profiles] header, only [profiles.<name>].
+            let mut t = Table::new();
+            t.set_implicit(true);
+            Item::Table(t)
+        })
+        .as_table_like_mut()
+        .ok_or("`profiles` in config.toml is not a table")?;
+    sub_table(profiles, profile)
+}
+
+/// Set (`Some`) or remove (`None`) one `[section] key` setting, in profile `profile` or ("")
+/// the base config.
+pub fn save_setting(profile: &str, section_name: &str, key: &str, value: Option<toml_edit::Value>) -> Result<(), String> {
+    update_file(|text| setting_doc(text, profile, section_name, key, value))
+}
+
+fn setting_doc(text: &str, profile: &str, section_name: &str, key: &str, value: Option<toml_edit::Value>) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let root = section(&mut doc, profile)?;
+    match value {
+        Some(v) => {
+            sub_table(root, section_name)?.insert(key, toml_edit::Item::Value(v));
+        },
+        None => {
+            let emptied = match root.get_mut(section_name).and_then(toml_edit::Item::as_table_like_mut) {
+                Some(table) => {
+                    table.remove(key);
+                    table.is_empty()
+                },
+                None => false,
+            };
+            // Leave no empty [profiles.<name>.<section>] behind.
+            if emptied && !profile.is_empty() {
+                root.remove(section_name);
+            }
+        },
+    }
+    Ok(doc.to_string())
+}
+
+/// Rename a profile, keeping its place in the file (and the default, if it was this one).
+pub fn rename_profile(old: &str, new: &str) -> Result<(), String> {
+    update_file(|text| rename_profile_doc(text, old, new))
+}
+
+fn rename_profile_doc(text: &str, old: &str, new: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let profiles = doc
+        .get_mut("profiles")
+        .and_then(toml_edit::Item::as_table_like_mut)
+        .ok_or("config.toml has no profiles")?;
+    if profiles.contains_key(new) {
+        return Err(format!("there is already a profile named {new:?}"));
+    }
+    // The tables keep their positions, so the section stays where it was.
+    let item = profiles.remove(old).ok_or_else(|| format!("no profile named {old:?}"))?;
+    profiles.insert(new, item);
+    if doc.get("profile").and_then(|v| v.as_str()) == Some(old) {
+        set_default_profile(&mut doc, new);
+    }
+    Ok(doc.to_string())
+}
+
+/// Remove a profile's section (and the default, if it was this one).
+pub fn delete_profile(name: &str) -> Result<(), String> {
+    update_file(|text| delete_profile_doc(text, name))
+}
+
+fn delete_profile_doc(text: &str, name: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let emptied = match doc.get_mut("profiles").and_then(toml_edit::Item::as_table_like_mut) {
+        Some(profiles) => {
+            profiles.remove(name).ok_or_else(|| format!("no profile named {name:?}"))?;
+            profiles.is_empty()
+        },
+        None => return Err(format!("no profile named {name:?}")),
+    };
+    if emptied {
+        doc.remove("profiles");
+    }
+    if doc.get("profile").and_then(|v| v.as_str()) == Some(name) {
+        set_default_profile(&mut doc, "");
+    }
+    Ok(doc.to_string())
+}
+
+fn appearance_doc(text: &str, cfg: &Config) -> Result<String, String> {
+    use toml_edit::{value, Array, DocumentMut};
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let in_profile = !cfg.profile.is_empty();
+    let root = section(&mut doc, &cfg.profile)?;
+
+    let font = sub_table(root, "font")?;
+    font.insert("family", value(cfg.font.family.clone()));
+    font.insert("size", value(cfg.font.size as f64));
+    let window = sub_table(root, "window")?;
+    window.insert("opacity", value((cfg.window.opacity as f64 * 100.0).round() / 100.0));
+    window.insert("blur", value(cfg.window.blur));
+    window.insert("padding", value(cfg.window.padding.round() as i64));
+    let cursor = sub_table(root, "cursor")?;
+    cursor.insert("shape", value(cfg.cursor.shape.clone()));
+    cursor.insert("blink", value(cfg.cursor.blink));
+
+    // A profile using a built-in theme keeps the short `theme = "<name>"` form, plus the accent
+    // if it was changed.
     let c = &cfg.colors;
+    let preset = PRESETS.iter().find(|p| {
+        let mut colors = c.clone();
+        colors.accent = p.ui[7].to_string();
+        colors == p.colors()
+    });
+    if let (true, Some(preset)) = (in_profile, preset) {
+        root.insert("theme", value(preset.name));
+        root.remove("colors");
+        if !c.accent.eq_ignore_ascii_case(preset.ui[7]) {
+            sub_table(root, "colors")?.insert("accent", value(c.accent.clone()));
+        }
+        return Ok(doc.to_string());
+    }
+    root.remove("theme");
+    let colors = sub_table(root, "colors")?;
     let values = [
         &c.background, &c.foreground, &c.cursor, &c.cursor_text, &c.selection_background,
         &c.selection_foreground, &c.url, &c.accent, &c.chrome_background, &c.chrome_highlight,
         &c.chrome_dim, &c.success, &c.error, &c.running,
     ];
     for (key, v) in COLOR_KEYS.iter().zip(values) {
-        colors[*key] = value(v.clone());
+        colors.insert(key, value(v.clone()));
     }
     let mut palette = Array::new();
     for v in &c.palette {
         palette.push(v.clone());
     }
-    colors["palette"] = value(palette);
-
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, doc.to_string()).map_err(|e| e.to_string())
+    colors.insert("palette", value(palette));
+    Ok(doc.to_string())
 }
 
 /// Monospace font families installed on the system, the preferred ones first.
@@ -550,5 +790,113 @@ mod tests {
             assert!(preset.matches(&colors));
         }
         assert!(PRESETS[0].matches(&ColorsConfig::default()));
+    }
+
+    const PROFILES: &str = r##"
+profile = "Work"
+scrollback = 5000
+
+[font]
+size = 11.0
+
+[shell]
+program = "/bin/bash"
+
+[profiles.Work]
+theme = "Gruvbox"
+font = { size = 14.0 }
+colors = { accent = "#ff9e64" }
+
+[profiles.Focus]
+sidebar.visible = false
+shell.program = "/bin/zsh"
+"##;
+
+    #[test]
+    fn profiles_layer_over_base() {
+        let cfg = parse(PROFILES, None).unwrap();
+        assert_eq!(cfg.profile, "Work");
+        assert_eq!(cfg.profile_names, ["Work", "Focus"]);
+        assert_eq!(cfg.font.size, 14.0);
+        assert_eq!(cfg.font.family, FontConfig::default().family);
+        assert_eq!(cfg.scrollback, 5000);
+        assert_eq!(cfg.colors.background, "#282828");
+        assert_eq!(cfg.colors.accent, "#ff9e64");
+        assert_eq!(cfg.shell.program.as_deref(), Some("/bin/bash"));
+
+        let focus = parse(PROFILES, Some("focus")).unwrap();
+        assert_eq!(focus.profile, "Focus");
+        assert!(!focus.sidebar.visible);
+        assert_eq!(focus.shell.program.as_deref(), Some("/bin/zsh"));
+        assert_eq!(focus.font.size, 11.0);
+
+        let none = parse(PROFILES, Some("")).unwrap();
+        assert_eq!(none.profile, "");
+        assert_eq!(none.colors, ColorsConfig::default());
+
+        let unknown = parse(PROFILES, Some("Nope")).unwrap();
+        assert_eq!(unknown.profile, "");
+        assert_eq!(unknown.font.size, 11.0);
+    }
+
+    #[test]
+    fn appearance_saves_into_active_profile() {
+        let mut cfg = parse(PROFILES, None).unwrap();
+        cfg.font.size = 16.0;
+        let text = appearance_doc(PROFILES, &cfg).unwrap();
+        let again = parse(&text, None).unwrap();
+        assert_eq!(again.font.size, 16.0);
+        assert_eq!(again.colors, cfg.colors);
+        // The base settings and the short theme form are kept.
+        assert_eq!(parse(&text, Some("")).unwrap().font.size, 11.0);
+        assert!(text.contains("theme = \"Gruvbox\""), "{text}");
+
+        // A new profile gets its own section, without a bare [profiles] header.
+        cfg.profile = new_profile_name(&cfg.profile_names);
+        assert_eq!(cfg.profile, "Profile 1");
+        let text = default_profile_doc(&appearance_doc("", &cfg).unwrap(), &cfg.profile).unwrap();
+        assert!(!text.contains("[profiles]"), "{text}");
+        let created = parse(&text, None).unwrap();
+        assert_eq!(created.profile, "Profile 1");
+        assert_eq!(created.font.size, 16.0);
+    }
+
+    #[test]
+    fn rename_and_delete_profiles() {
+        let commented = format!("# my config\n{}", PROFILES.trim_start());
+        let text = rename_profile_doc(&commented, "Work", "Office").unwrap();
+        assert!(text.starts_with("# my config\nprofile = \"Office\""), "{text}");
+        let text = default_profile_doc(&text, "").unwrap();
+        assert!(text.starts_with("# my config\nprofile = \"\""), "{text}");
+        let text = default_profile_doc(&text, "Office").unwrap();
+        let cfg = parse(&text, None).unwrap();
+        assert_eq!(cfg.profile, "Office");
+        assert_eq!(cfg.profile_names, ["Office", "Focus"]);
+        assert_eq!(cfg.colors.background, "#282828");
+        assert!(text.find("Office").unwrap() < text.find("Focus").unwrap(), "{text}");
+        assert!(rename_profile_doc(PROFILES, "Work", "Focus").is_err());
+
+        let text = delete_profile_doc(&text, "Office").unwrap();
+        let cfg = parse(&text, None).unwrap();
+        assert_eq!(cfg.profile, "");
+        assert_eq!(cfg.profile_names, ["Focus"]);
+        let text = delete_profile_doc(&text, "Focus").unwrap();
+        assert!(!text.contains("profiles"), "{text}");
+    }
+
+    #[test]
+    fn settings_save_into_profile_or_base() {
+        let text = setting_doc(PROFILES, "Work", "shell", "program", Some("/usr/bin/fish".into())).unwrap();
+        assert_eq!(parse(&text, Some("Work")).unwrap().shell.program.as_deref(), Some("/usr/bin/fish"));
+        assert_eq!(parse(&text, Some("")).unwrap().shell.program.as_deref(), Some("/bin/bash"));
+
+        // Removing it falls back to the base setting and drops the empty table.
+        let text = setting_doc(&text, "Work", "shell", "program", None).unwrap();
+        assert_eq!(parse(&text, Some("Work")).unwrap().shell.program.as_deref(), Some("/bin/bash"));
+        assert!(!text.contains("profiles.Work.shell"), "{text}");
+
+        let text = setting_doc(PROFILES, "", "sidebar", "visible", Some(false.into())).unwrap();
+        assert!(!parse(&text, Some("")).unwrap().sidebar.visible);
+        assert!(parse(&text, Some("Work")).unwrap().font.size == 14.0);
     }
 }

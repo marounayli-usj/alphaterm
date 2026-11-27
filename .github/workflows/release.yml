@@ -1,0 +1,87 @@
+name: Release
+
+# Every push to main publishes a GitHub Release with the Windows setup wizard attached, and
+# only the newest 5 releases are kept. The version is major.minor from Cargo.toml plus the
+# run number as the patch (0.1.0 in Cargo.toml gives 0.1.1, 0.1.2, ...); bump major or minor
+# in Cargo.toml to start a new series.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One release at a time, in push order, so numbering and pruning never race.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  KEEP_RELEASES: 5
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --locked
+      - name: Stamp version
+        id: version
+        shell: bash
+        run: |
+          base=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          version="$(echo "$base" | cut -d. -f1-2).${GITHUB_RUN_NUMBER}"
+          # The exe reports this version too (alphaterm --version).
+          sed -i "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
+          sed -i "/^name = \"alphaterm\"$/{n;s/^version = .*/version = \"$version\"/}" Cargo.lock
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building alphaterm $version"
+      - name: Build
+        # Link the C runtime statically so the exe runs without the Visual C++ Redistributable.
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alphaterm-exe
+          path: target/release/alphaterm.exe
+
+  release:
+    needs: windows-exe
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.windows-exe.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: alphaterm-exe
+          path: build
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Build setup wizard
+        run: |
+          makensis -DVERSION="$VERSION" -DEXE="$PWD/build/alphaterm.exe" \
+            -DOUTFILE="$PWD/alphaterm-$VERSION-setup.exe" installer/alphaterm.nsi
+      - name: Publish release
+        run: |
+          tag="v$VERSION"
+          # A re-run of the same push replaces its release instead of failing.
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$tag" "alphaterm-$VERSION-setup.exe" \
+            --target "$GITHUB_SHA" --title "alphaterm $VERSION" --generate-notes --latest
+      - name: Keep only the newest releases
+        run: |
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq "sort_by(.createdAt) | reverse | .[$KEEP_RELEASES:] | .[].tagName" |
+          while read -r tag; do
+            echo "Deleting old release $tag"
+            gh release delete "$tag" --cleanup-tag --yes
+          done
