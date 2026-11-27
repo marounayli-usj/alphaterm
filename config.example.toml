@@ -1,6 +1,9 @@
 # alphaterm configuration: ~/.config/alphaterm/config.toml
 # Every setting is optional. Reload with Ctrl+Shift+F5, open this file with Ctrl+Shift+F2.
 
+# Profile to start with; see [profiles.<name>] at the end. Empty or missing: none.
+# profile = "Work"
+
 scrollback = 10000
 # "auto", "vulkan", "gl" or (Windows) "dx12"
 gpu_backend = "auto"
@@ -59,3 +62,19 @@ palette = [
   "#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
   "#414868", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5",
 ]
+
+# Profiles: named sets of settings layered over everything above. A profile can set any of
+# the options in this file, plus `theme` for one of the built-in themes. Switch with the
+# appearance panel or Ctrl+Shift+P, or start a window with `alphaterm --profile Work`.
+# While a profile is active, the appearance panel saves into its section.
+#
+# [profiles.Work]
+# theme = "Gruvbox"
+# font = { size = 13.0 }
+# shell = { program = "/bin/zsh" }
+#
+# [profiles.Present]
+# theme = "GitHub Light"
+# font.size = 18.0
+# window = { opacity = 1.0, blur = false }
+# sidebar.visible = false

@@ -60,6 +60,12 @@ pub enum Hit {
     SettingsCursor(usize),
     SettingsAccent(usize),
     SettingsReset,
+    /// A profile chip: 0 is "Default" (no profile), then `config.profile_names` in order.
+    SettingsProfile(usize),
+    SettingsNewProfile,
+    SettingsDeleteProfile,
+    SettingsField(Field),
+    SettingsFolderPanel,
     /// The open shortcuts panel; swallows clicks.
     ShortcutsPanel,
 }
@@ -98,6 +104,56 @@ impl Slider {
             Slider::Opacity => (0.4, 1.0, 0.01),
             Slider::Padding => (0.0, 32.0, 1.0),
         }
+    }
+}
+
+/// Text fields in the appearance panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    ProfileName,
+    Shell,
+}
+
+/// The text field being typed in. `cursor` is a byte offset on a char boundary.
+#[derive(Debug, Clone)]
+pub struct TextEdit {
+    pub field: Field,
+    pub text: String,
+    pub cursor: usize,
+}
+
+impl TextEdit {
+    fn insert(&mut self, text: &str) {
+        self.text.insert_str(self.cursor, text);
+        self.cursor += text.len();
+    }
+
+    fn prev(&self) -> usize {
+        self.text[..self.cursor].char_indices().next_back().map_or(0, |(i, _)| i)
+    }
+
+    fn next(&self) -> usize {
+        self.text[self.cursor..].chars().next().map_or(self.cursor, |c| self.cursor + c.len_utf8())
+    }
+
+    fn backspace(&mut self, word: bool) {
+        let mut start = self.prev();
+        if word {
+            let head = self.text[..self.cursor].trim_end();
+            start = head.rfind(|c: char| c.is_whitespace() || c == '/').map_or(0, |i| i + 1);
+        }
+        self.text.replace_range(start..self.cursor, "");
+        self.cursor = start;
+    }
+
+    fn delete(&mut self) {
+        let end = self.next();
+        self.text.replace_range(self.cursor..end, "");
+    }
+
+    /// Put the cursor before the `n`th character.
+    pub fn set_cursor_char(&mut self, n: usize) {
+        self.cursor = self.text.char_indices().nth(n).map_or(self.text.len(), |(i, _)| i);
     }
 }
 
@@ -182,6 +238,12 @@ pub struct App {
     pub settings_scroll: f32,
     /// Font families offered in the appearance panel, detected when it opens.
     pub font_choices: Vec<String>,
+    /// The appearance-panel text field being edited; it takes all keyboard input.
+    pub editing: Option<TextEdit>,
+    /// Where each text field's text started last frame, for placing the cursor on a click.
+    pub field_origins: Vec<(Field, f32)>,
+    /// "Delete profile" was clicked once; the next click deletes.
+    pub confirm_delete: bool,
     /// Slider tracks drawn last frame, for mapping clicks and drags to values.
     pub slider_tracks: Vec<(Slider, Rect)>,
     /// Config-file change events caused by our own saves are ignored until then.
@@ -195,6 +257,9 @@ pub struct App {
     pub toast: Option<Toast>,
     /// Shell integration scripts: (bash, PowerShell).
     integration: (Option<PathBuf>, Option<PathBuf>),
+    /// Profile given with `--profile`, used on reloads instead of the file's `profile` key
+    /// until another profile is picked in this window.
+    profile_pin: Option<String>,
     pub hover_link: Option<(PaneId, Link)>,
     pub resized_at: Option<Instant>,
     pub window_focused: bool,
@@ -209,7 +274,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(config: Config, proxy: EventLoopProxy<UserEvent>, script: Option<PathBuf>) -> App {
+    pub fn new(config: Config, proxy: EventLoopProxy<UserEvent>, script: Option<PathBuf>, profile_pin: Option<String>) -> App {
         let theme = Theme::from_config(&config.colors);
         let sidebar = Sidebar::new(config.sidebar.visible, config.sidebar.width, config.sidebar.show_hidden);
         let integration = if config.shell.integration { write_integration_files() } else { (None, None) };
@@ -254,6 +319,9 @@ impl App {
             settings_rect: None,
             settings_scroll: 0.0,
             font_choices: Vec::new(),
+            editing: None,
+            field_origins: Vec::new(),
+            confirm_delete: false,
             slider_tracks: Vec::new(),
             ignore_config_until: None,
             show_shortcuts: false,
@@ -263,6 +331,7 @@ impl App {
             blink_phase: 0,
             toast: None,
             integration,
+            profile_pin,
             hover_link: None,
             resized_at: None,
             window_focused: true,
@@ -305,7 +374,7 @@ impl App {
         (self.config.window.padding * self.scale).round()
     }
 
-    fn shell(&self) -> String {
+    pub fn shell(&self) -> String {
         if let Some(program) = self.config.shell.program.clone() {
             return program;
         }
@@ -389,6 +458,7 @@ impl App {
         let opts = SpawnOptions {
             shell: &shell,
             integration: match ShellKind::of(&shell) {
+                _ if !self.config.shell.integration => None,
                 ShellKind::Bash => self.integration.0.as_deref(),
                 ShellKind::PowerShell => self.integration.1.as_deref(),
                 ShellKind::Other => None,
@@ -860,7 +930,14 @@ impl App {
     }
 
     fn reload_config(&mut self) {
-        let config = config::load();
+        let config = config::load(self.profile_pin.as_deref());
+        self.apply_config(config);
+        self.show_toast("Config reloaded");
+    }
+
+    /// Switch to new settings. Colors, fonts, cursor, blur and the folder panel change right
+    /// away; the shell and scrollback apply to panes opened afterwards.
+    fn apply_config(&mut self, config: Config) {
         self.theme = Theme::from_config(&config.colors);
         for pane in self.panes.values() {
             pane.state.lock().theme = self.theme.clone();
@@ -868,7 +945,7 @@ impl App {
         let font_changed = config.font.family != self.config.font.family
             || config.font.size != self.config.font.size
             || config.font.ui_size != self.config.font.ui_size;
-        self.config = config;
+        let old = std::mem::replace(&mut self.config, config);
         if font_changed {
             let scale = self.scale;
             if let Ok(fonts) = Fonts::new(&self.config.font.family, self.config.font.size, self.config.font.ui_size, scale) {
@@ -879,11 +956,237 @@ impl App {
             }
             self.font_size = self.config.font.size;
         }
+        // Only follow folder-panel settings that changed, so a reload keeps a Ctrl+Shift+B toggle.
+        let (new, old) = (&self.config.sidebar, &old.sidebar);
+        let sidebar_shown = new.visible != old.visible && new.visible;
+        if new.visible != old.visible {
+            self.sidebar.visible = new.visible;
+        }
+        if new.width != old.width {
+            self.sidebar.width = new.width;
+        }
+        if new.show_hidden != old.show_hidden {
+            self.sidebar.show_hidden = new.show_hidden;
+            self.sidebar.reload();
+        }
+        if self.config.shell.integration && self.integration == (None, None) {
+            self.integration = write_integration_files();
+        }
+        if self.show_settings {
+            self.font_choices = config::monospace_families(&self.config.font.family);
+        }
         if let Some(window) = &self.window {
             crate::platform::set_blur(window, self.config.window.blur);
         }
+        self.apply_cursor();
         self.relayout();
-        self.show_toast("Config reloaded");
+        if sidebar_shown {
+            self.focus_changed();
+        }
+    }
+
+    /// Switch this window to profile `name` ("" for none) and make it the one new windows
+    /// start with.
+    fn switch_profile(&mut self, name: String) {
+        self.editing = None;
+        self.confirm_delete = false;
+        self.ignore_config_until = Some(Instant::now() + Duration::from_millis(1500));
+        self.profile_pin = match config::save_default_profile(&name) {
+            Ok(()) => None,
+            Err(err) => {
+                log::error!("Could not save the profile choice: {err}");
+                Some(name.clone())
+            },
+        };
+        let config = config::load(Some(&name));
+        let label = if config.profile.is_empty() { "Default".to_string() } else { config.profile.clone() };
+        self.apply_config(config);
+        self.show_toast(format!("Profile: {label}"));
+    }
+
+    /// Ctrl+Shift+P: Default, then each profile in file order.
+    fn cycle_profile(&mut self) {
+        if self.config.profile_names.is_empty() {
+            self.show_toast("No profiles yet: create one in the appearance panel");
+            return;
+        }
+        let order: Vec<String> = std::iter::once(String::new()).chain(self.config.profile_names.iter().cloned()).collect();
+        let current = order.iter().position(|n| *n == self.config.profile).unwrap_or(0);
+        let next = order[(current + 1) % order.len()].clone();
+        self.switch_profile(next);
+    }
+
+    /// Re-read the config for the active profile after writing one of its settings.
+    fn reload_active_profile(&mut self) {
+        let name = self.config.profile.clone();
+        self.apply_config(config::load(Some(&name)));
+    }
+
+    fn rename_profile(&mut self, new: String) {
+        let old = self.config.profile.clone();
+        if old.is_empty() || new == old {
+            return;
+        }
+        if new.is_empty() {
+            self.show_toast("A profile needs a name");
+            return;
+        }
+        let taken = new.eq_ignore_ascii_case("default")
+            || self.config.profile_names.iter().any(|n| *n != old && n.eq_ignore_ascii_case(&new));
+        if taken {
+            self.show_toast(format!("There is already a profile named \u{201c}{new}\u{201d}"));
+            return;
+        }
+        self.ignore_config_until = Some(Instant::now() + Duration::from_millis(1500));
+        if let Err(err) = config::rename_profile(&old, &new) {
+            self.show_toast(format!("Could not rename the profile: {err}"));
+            return;
+        }
+        if self.profile_pin.as_deref() == Some(old.as_str()) {
+            self.profile_pin = Some(new.clone());
+        }
+        self.apply_config(config::load(Some(&new)));
+        self.show_toast(format!("Renamed to \u{201c}{new}\u{201d}"));
+    }
+
+    /// The first click asks for confirmation, the second deletes the active profile.
+    fn delete_profile(&mut self) {
+        let name = self.config.profile.clone();
+        if name.is_empty() {
+            return;
+        }
+        if !self.confirm_delete {
+            self.confirm_delete = true;
+            self.request_redraw();
+            return;
+        }
+        self.confirm_delete = false;
+        self.ignore_config_until = Some(Instant::now() + Duration::from_millis(1500));
+        if let Err(err) = config::delete_profile(&name) {
+            self.show_toast(format!("Could not delete the profile: {err}"));
+            return;
+        }
+        if self.profile_pin.is_some() {
+            self.profile_pin = Some(String::new());
+        }
+        self.apply_config(config::load(Some("")));
+        self.show_toast(format!("Deleted \u{201c}{name}\u{201d}"));
+    }
+
+    /// Write one `[section] key` setting into the active profile (or the base config).
+    fn save_setting(&mut self, section: &str, key: &str, value: Option<toml_edit::Value>) -> bool {
+        self.ignore_config_until = Some(Instant::now() + Duration::from_millis(1500));
+        match config::save_setting(&self.config.profile, section, key, value) {
+            Ok(()) => {
+                self.reload_active_profile();
+                true
+            },
+            Err(err) => {
+                self.show_toast(format!("Could not save settings: {err}"));
+                false
+            },
+        }
+    }
+
+    /// Set the shell new panes start; empty means the default.
+    fn set_shell(&mut self, program: String) {
+        if program == self.config.shell.program.clone().unwrap_or_default() {
+            return;
+        }
+        let value = (!program.is_empty()).then(|| toml_edit::Value::from(program.clone()));
+        if !self.save_setting("shell", "program", value) {
+            return;
+        }
+        let shell = self.shell();
+        if !which(&shell) && !Path::new(&shell).is_file() {
+            self.show_toast(format!("Saved, but {shell} was not found"));
+        } else {
+            self.show_toast(format!("New tabs will start {shell}"));
+        }
+    }
+
+    fn toggle_folder_panel_setting(&mut self) {
+        let visible = !self.config.sidebar.visible;
+        self.save_setting("sidebar", "visible", Some(visible.into()));
+    }
+
+    fn start_edit(&mut self, field: Field) {
+        if self.editing.as_ref().is_some_and(|e| e.field == field) {
+            return;
+        }
+        self.commit_edit();
+        let text = match field {
+            Field::ProfileName => self.config.profile.clone(),
+            Field::Shell => self.config.shell.program.clone().unwrap_or_default(),
+        };
+        self.editing = Some(TextEdit { field, cursor: text.len(), text });
+        self.blink_epoch = Instant::now();
+        self.request_redraw();
+    }
+
+    /// Save the field being edited, if any.
+    fn commit_edit(&mut self) {
+        let Some(edit) = self.editing.take() else { return };
+        let text = edit.text.trim().to_string();
+        match edit.field {
+            Field::ProfileName => self.rename_profile(text),
+            Field::Shell => self.set_shell(text),
+        }
+        self.request_redraw();
+    }
+
+    /// Keys while a text field has focus: editing, Enter or Tab to save, Escape to cancel.
+    fn edit_key(&mut self, event: &KeyEvent) {
+        let mods = self.modifiers;
+        let key = event.key_without_modifiers();
+        let ctrl = mods.control_key() || mods.super_key();
+        match &key {
+            Key::Named(NamedKey::Enter | NamedKey::Tab) => return self.commit_edit(),
+            Key::Named(NamedKey::Escape) => {
+                self.editing = None;
+                return self.request_redraw();
+            },
+            _ => {},
+        }
+        let pasted = match &key {
+            Key::Character(c) if ctrl && c.eq_ignore_ascii_case("v") => Some(self.clipboard_load(ClipboardType::Clipboard)),
+            Key::Named(NamedKey::Insert) if mods.shift_key() => Some(self.clipboard_load(ClipboardType::Selection)),
+            _ => None,
+        };
+        let Some(edit) = self.editing.as_mut() else { return };
+        if let Some(text) = pasted {
+            let line: String = text.lines().next().unwrap_or_default().chars().filter(|c| !c.is_control()).collect();
+            edit.insert(&line);
+        } else {
+            match &key {
+                Key::Named(NamedKey::Backspace) => edit.backspace(ctrl),
+                Key::Named(NamedKey::Delete) => edit.delete(),
+                Key::Named(NamedKey::ArrowLeft) => edit.cursor = edit.prev(),
+                Key::Named(NamedKey::ArrowRight) => edit.cursor = edit.next(),
+                Key::Named(NamedKey::Home) => edit.cursor = 0,
+                Key::Named(NamedKey::End) => edit.cursor = edit.text.len(),
+                _ if !ctrl && !mods.alt_key() => {
+                    if let Some(text) = event.text.as_deref() {
+                        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+                        edit.insert(&text);
+                    }
+                },
+                _ => {},
+            }
+        }
+        self.blink_epoch = Instant::now();
+        self.request_redraw();
+    }
+
+    /// Save the current look as a new profile and switch to it.
+    fn new_profile(&mut self) {
+        let name = config::new_profile_name(&self.config.profile_names);
+        self.config.profile = name.clone();
+        self.save_appearance();
+        self.switch_profile(name.clone());
+        if self.config.profile == name {
+            self.show_toast(format!("Created \u{201c}{name}\u{201d}. Rename it in config.toml (Ctrl+Shift+F2)"));
+        }
     }
 
     fn edit_config(&mut self) {
@@ -936,9 +1239,16 @@ impl App {
                     },
                     "n" => {
                         if let Ok(exe) = std::env::current_exe() {
-                            spawn_detached(exe.as_os_str().to_str().unwrap_or("alphaterm"), &[]);
+                            // A window opened with --profile passes it on; otherwise the new window
+                            // starts with the default profile, which is this one.
+                            let args: Vec<&std::ffi::OsStr> = match &self.profile_pin {
+                                Some(p) => vec!["--profile".as_ref(), p.as_ref()],
+                                None => Vec::new(),
+                            };
+                            spawn_detached(exe.as_os_str().to_str().unwrap_or("alphaterm"), &args);
                         }
                     },
+                    "p" => self.cycle_profile(),
                     "]" => self.cycle_pane(1),
                     "[" => self.cycle_pane(-1),
                     "." | ">" => self.move_tab(1),
@@ -1019,6 +1329,8 @@ impl App {
     }
 
     pub fn toggle_settings(&mut self) {
+        self.commit_edit();
+        self.confirm_delete = false;
         self.show_settings = !self.show_settings;
         self.settings_scroll = 0.0;
         if self.show_settings {
@@ -1213,6 +1525,7 @@ impl App {
             icon = match hit {
                 Hit::SidebarHandle => CursorIcon::EwResize,
                 Hit::ShortcutsPanel | Hit::SettingsPanel => CursorIcon::Default,
+                Hit::SettingsField(_) => CursorIcon::Text,
                 _ => CursorIcon::Pointer,
             };
         } else if let Some(divider) = self.divider_at(x, y) {
@@ -1384,6 +1697,16 @@ impl App {
             return;
         }
 
+        // A click anywhere but the field being edited saves it, and anywhere but the delete
+        // button cancels a pending delete.
+        let hit = self.hit_at(x, y);
+        if self.editing.as_ref().is_some_and(|e| hit != Some(Hit::SettingsField(e.field))) {
+            self.commit_edit();
+        }
+        if self.confirm_delete && hit != Some(Hit::SettingsDeleteProfile) {
+            self.confirm_delete = false;
+        }
+
         // While the appearance panel is open, a click outside it just closes it.
         if self.show_settings {
             match self.hit_at(x, y) {
@@ -1398,7 +1721,12 @@ impl App {
                     | Hit::SettingsBlink
                     | Hit::SettingsCursor(_)
                     | Hit::SettingsAccent(_)
-                    | Hit::SettingsReset,
+                    | Hit::SettingsReset
+                    | Hit::SettingsProfile(_)
+                    | Hit::SettingsNewProfile
+                    | Hit::SettingsDeleteProfile
+                    | Hit::SettingsField(_)
+                    | Hit::SettingsFolderPanel,
                 ) => {},
                 _ => {
                     self.toggle_settings();
@@ -1599,6 +1927,26 @@ impl App {
                 }
             },
             Hit::SettingsReset => self.reset_appearance(),
+            Hit::SettingsProfile(i) => {
+                let name = match i.checked_sub(1) {
+                    None => Some(String::new()),
+                    Some(j) => self.config.profile_names.get(j).cloned(),
+                };
+                if let Some(name) = name.filter(|n| *n != self.config.profile) {
+                    self.switch_profile(name);
+                }
+            },
+            Hit::SettingsNewProfile => self.new_profile(),
+            Hit::SettingsDeleteProfile => self.delete_profile(),
+            Hit::SettingsFolderPanel => self.toggle_folder_panel_setting(),
+            Hit::SettingsField(field) => {
+                self.start_edit(field);
+                let cell = self.fonts().metrics(FontSize::Ui).width;
+                let origin = self.field_origins.iter().find(|(f, _)| *f == field).map(|(_, x)| *x);
+                if let (Some(edit), Some(origin)) = (self.editing.as_mut(), origin) {
+                    edit.set_cursor_char(((self.mouse.pos.0 - origin) / cell).round().max(0.0) as usize);
+                }
+            },
             Hit::SettingsAccent(i) => {
                 if let Some(hex) = config::ACCENTS.get(i) {
                     self.config.colors.accent = hex.to_string();
@@ -1935,6 +2283,10 @@ impl ApplicationHandler<UserEvent> for App {
                 if event.state != ElementState::Pressed {
                     return;
                 }
+                if self.editing.is_some() {
+                    self.edit_key(&event);
+                    return;
+                }
                 if self.handle_shortcut(&event) {
                     return;
                 }
@@ -2093,6 +2445,23 @@ impl App {
             "splith" => self.split(Some(Axis::Horizontal)),
             "splitv" => self.split(Some(Axis::Vertical)),
             "tab" => self.new_tab(),
+            "settings" => self.toggle_settings(),
+            "profile" => self.switch_profile(arg.to_string()),
+            "edit" => self.start_edit(if arg == "shell" { Field::Shell } else { Field::ProfileName }),
+            "fieldtype" => {
+                if let Some(edit) = self.editing.as_mut() {
+                    edit.insert(arg);
+                    self.request_redraw();
+                }
+            },
+            "fieldclear" => {
+                if let Some(edit) = self.editing.as_mut() {
+                    edit.text.clear();
+                    edit.cursor = 0;
+                    self.request_redraw();
+                }
+            },
+            "commit" => self.commit_edit(),
             "sidebar" => {
                 self.sidebar.visible = !self.sidebar.visible;
                 self.relayout();

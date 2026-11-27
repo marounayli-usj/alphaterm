@@ -20,7 +20,15 @@ This builds a release binary to `~/.local/bin/alphaterm` and adds **alphaterm** 
 
 ### Windows (experimental)
 
-alphaterm builds for Windows and starts PowerShell 7 (`pwsh`), falling back to Windows PowerShell 5.1. Command blocks, folder tracking and silent folder changes come from a PowerShell integration script loaded after your profile. Cross-compile from Linux with `./build-windows.sh` (needs `mingw-w64-gcc` and `rustup target add x86_64-pc-windows-gnu`), then run `install.ps1` from `dist/windows/` on the Windows machine to add it to the Start Menu. Window transparency and blur are not implemented on Windows yet.
+Download `alphaterm-<version>-setup.exe` from the [latest release](https://github.com/marounayli-usj/alphaterm/releases/latest) and run it. It installs for your user only (no administrator prompt) and adds alphaterm to the Start Menu and to Settings > Apps for uninstalling. The installer is not code-signed yet, so SmartScreen may warn on first run: click **More info**, then **Run anyway**.
+
+On Windows, alphaterm starts PowerShell 7 (`pwsh`), falling back to Windows PowerShell 5.1. Command blocks, folder tracking and silent folder changes come from a PowerShell integration script loaded after your profile. Window transparency and blur are not implemented on Windows yet.
+
+To build it yourself, cross-compile from Linux with `./build-windows.sh` (needs `mingw-w64-gcc` and `rustup target add x86_64-pc-windows-gnu`). This puts `alphaterm.exe` and `install.ps1` in `dist/windows/`, plus the setup wizard if NSIS is installed (`sudo apt install nsis`).
+
+### Releases
+
+Every push to `main` publishes a release: GitHub Actions runs the tests, builds the Windows setup wizard and attaches it to a new GitHub Release. Only the newest 5 releases are kept; older ones and their tags are deleted. Versions are major.minor from `Cargo.toml` with the build number as the patch (`0.1.12`, `0.1.13`, ...), so bump major or minor in `Cargo.toml` to start a new series. To publish again without a new commit, use **Run workflow** on the Release workflow in the Actions tab.
 
 ## Keys
 
@@ -41,6 +49,7 @@ alphaterm builds for Windows and starts PowerShell 7 (`pwsh`), falling back to W
 | Ctrl+Shift+= / - / Backspace | Font bigger / smaller / reset |
 | Ctrl+Shift+F2 / F5 | Edit / reload the config |
 | Ctrl+Shift+N | New window |
+| Ctrl+Shift+P | Next profile |
 | Ctrl+Shift+/ | Show all shortcuts (same as the **Shortcuts** button in the status bar) |
 
 Mouse: drag to select (double-click selects a word, triple-click a line). The selection is copied to the primary selection, and middle-click pastes it. Hold Shift to select inside apps that capture the mouse (vim, htop).
@@ -52,6 +61,36 @@ Drag a text file from the panel onto a terminal to open it in an editor there (n
 ## Config
 
 `~/.config/alphaterm/config.toml` is optional. `alphaterm --print-config` prints every option with its default. The file reloads automatically when you save it.
+
+## Profiles
+
+A profile is a named set of settings layered over the rest of the config: a theme and font for presenting, a different shell for work, the folder panel hidden for focus. Define them under `[profiles.<name>]`. A profile can set any option, plus `theme` for one of the built-in themes:
+
+```toml
+profile = "Work"            # the profile new windows start with
+
+[profiles.Work]
+theme = "Gruvbox"
+font = { size = 13.0 }
+shell = { program = "/bin/zsh" }
+
+[profiles.Present]
+theme = "GitHub Light"
+font.size = 18.0
+window = { opacity = 1.0, blur = false }
+sidebar.visible = false
+```
+
+You don't need to edit the file to manage profiles. The appearance panel (the gear in the tab bar, or click the profile name in the status bar) does it all:
+
+- Click a profile to switch to it, or press Ctrl+Shift+P to cycle through them.
+- **+ New** saves the current look as a new profile.
+- **Name** renames the active profile (Enter or click away to save, Escape to cancel), and **Delete** removes it after a second click.
+- **Shell** sets the program new tabs start (leave it empty for the default), and **Folders** shows or hides the folder panel.
+
+While a profile is active, everything changed in the panel is saved into its section and the base settings are left alone. With **Default** selected, the panel edits the base settings.
+
+`alphaterm --profile NAME` starts a window with a profile without changing the default, and `alphaterm --list-profiles` lists them. Colors, fonts, the cursor and the folder panel switch right away. The shell and scrollback apply to panes opened afterwards.
 
 ## Shell integration
 

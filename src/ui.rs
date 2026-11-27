@@ -916,6 +916,20 @@ impl App {
         draw_text(list, br.x + 10.0 * s, y, label, &ui, FontSize::Ui, FontStyle::Regular, fg, clip, bw);
         self.add_hit(br, Hit::ShortcutsToggle);
         let mut right = br.x - 14.0 * s;
+        // The active profile; opens the appearance panel, where profiles are switched.
+        if !self.config.profile.is_empty() {
+            let label = format!("\u{f007}  {}", self.config.profile);
+            let pw = text_width(&label, &ui) + 20.0 * s;
+            let pr = Rect::new(right + 8.0 * s - pw, br.y, pw, br.h);
+            let hover = hovered.as_ref() == Some(&Hit::SettingsToggle);
+            if self.show_settings || hover {
+                let bg = if self.show_settings { with_alpha(theme.accent, 0.18) } else { theme.chrome_highlight };
+                list.rounded(pr.x, pr.y, pr.w, pr.h, 5.0 * s, bg);
+            }
+            draw_text(list, pr.x + 10.0 * s, y, &label, &ui, FontSize::Ui, FontStyle::Regular, theme.accent, clip, pw);
+            self.add_hit(pr, Hit::SettingsToggle);
+            right = pr.x - 14.0 * s;
+        }
         if let Some(path) = &cwd {
             let max_chars = ((st.w * 0.45) / ui.width) as usize;
             let text = short_path(path, max_chars);
@@ -935,7 +949,7 @@ impl App {
     }
 
     fn draw_settings(&mut self, list: &mut DrawList, hovered: &Option<Hit>) {
-        use crate::app::{Slider, CURSOR_SHAPES};
+        use crate::app::{Field, Slider, CURSOR_SHAPES};
         use crate::config::{rgb, ACCENTS, PRESETS};
         self.settings_rect = None;
         self.slider_tracks.clear();
@@ -995,6 +1009,137 @@ impl App {
             draw_text(list, x0, y + ((h - ui.height) / 2.0).round(), text, &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, label_w);
         };
 
+        // Chips used by the profile, font and cursor rows.
+        let chip = |list: &mut DrawList, hits: &mut Vec<(Rect, Hit)>, x: f32, y: f32, text: &str, active: bool, hit: Hit| -> f32 {
+            let w = text_width(text, &ui) + 20.0 * s;
+            let h = (ui.height + 10.0 * s).round();
+            let r = Rect::new(x, y, w, h);
+            let bg = if active {
+                with_alpha(theme.accent, 0.2)
+            } else if hovered.as_ref() == Some(&hit) {
+                theme.chrome_highlight
+            } else {
+                with_alpha(theme.chrome_highlight, 0.55)
+            };
+            list.rounded(r.x, r.y, r.w, r.h, 6.0 * s, bg);
+            let color = if active { theme.accent } else { theme.foreground };
+            draw_text(list, x + 10.0 * s, y + 5.0 * s, text, &ui, FontSize::Ui, FontStyle::Regular, color, clip, w);
+            hits.push((r, hit));
+            w
+        };
+
+        // Switches.
+        let switch = |list: &mut DrawList, hits: &mut Vec<(Rect, Hit)>, y: f32, on: bool, hit: Hit| {
+            let (w, h) = ((34.0 * s).round(), (18.0 * s).round());
+            let r = Rect::new(x0 + label_w, y + (row_h - h) / 2.0, w, h);
+            list.rounded(r.x, r.y, r.w, r.h, h / 2.0, if on { theme.accent } else { theme.chrome_highlight });
+            let knob = h - 4.0 * s;
+            let kx = if on { r.right() - knob - 2.0 * s } else { r.x + 2.0 * s };
+            list.rounded(kx, r.y + 2.0 * s, knob, knob, knob / 2.0, if on { theme.chrome_background } else { theme.chrome_dim });
+            hits.push((Rect::new(r.x - 4.0 * s, y, w + 8.0 * s, row_h), hit));
+        };
+        // Profiles. Everything below is saved into the active one.
+        draw_text(list, x0, y, "Profile", &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, inner_w);
+        y += ui.height + 8.0 * s;
+        let chip_h2 = (ui.height + 10.0 * s).round();
+        let mut cx = x0;
+        let names: Vec<String> = std::iter::once("Default".to_string()).chain(self.config.profile_names.iter().cloned()).collect();
+        for (i, name) in names.iter().enumerate() {
+            let w = text_width(name, &ui) + 20.0 * s;
+            if cx > x0 && cx + w > x0 + inner_w {
+                cx = x0;
+                y += chip_h2 + 6.0 * s;
+            }
+            let active = if i == 0 { self.config.profile.is_empty() } else { *name == self.config.profile };
+            cx += chip(list, &mut hits, cx, y, name, active, Hit::SettingsProfile(i)) + 6.0 * s;
+        }
+        let new_label = "+ New";
+        if cx > x0 && cx + text_width(new_label, &ui) + 20.0 * s > x0 + inner_w {
+            cx = x0;
+            y += chip_h2 + 6.0 * s;
+        }
+        chip(list, &mut hits, cx, y, new_label, false, Hit::SettingsNewProfile);
+        y += chip_h2 + 8.0 * s;
+
+        // Single-line text fields; the one being edited shows a cursor and scrolls to keep it
+        // in view.
+        let editing = self.editing.clone();
+        let mut origins: Vec<(Field, f32)> = Vec::new();
+        let field_h = chip_h2;
+        let mut text_field = |list: &mut DrawList, hits: &mut Vec<(Rect, Hit)>, r: Rect, field: Field, value: &str, placeholder: &str| {
+            let edit = editing.as_ref().filter(|e| e.field == field);
+            let hit = Hit::SettingsField(field);
+            let outline = if edit.is_some() {
+                theme.accent
+            } else if hovered.as_ref() == Some(&hit) {
+                theme.chrome_dim
+            } else {
+                theme.chrome_highlight
+            };
+            list.rounded(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0, 7.0 * s, outline);
+            list.rounded(r.x, r.y, r.w, r.h, 6.0 * s, theme.background);
+            let tx = r.x + 10.0 * s;
+            let avail = r.w - 20.0 * s;
+            let ty = r.y + ((r.h - ui.height) / 2.0).round();
+            let fclip = [tx.max(clip[0]), r.y.max(clip[1]), (r.right() - 6.0 * s).min(clip[2]), r.bottom().min(clip[3])];
+            match edit {
+                Some(e) => {
+                    let caret = text_width(&e.text[..e.cursor], &ui);
+                    let x = tx - (caret - avail + 2.0 * s).max(0.0);
+                    draw_text(list, x, ty, &e.text, &ui, FontSize::Ui, FontStyle::Regular, theme.foreground, fclip, text_width(&e.text, &ui) + 1.0);
+                    list.rect((x + caret).round(), ty - 1.0 * s, (1.5 * s).round().max(1.0), ui.height + 2.0 * s, theme.accent);
+                    origins.push((field, x));
+                },
+                None if value.is_empty() => {
+                    draw_text(list, tx, ty, placeholder, &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, fclip, avail);
+                    origins.push((field, tx));
+                },
+                None => {
+                    draw_text(list, tx, ty, value, &ui, FontSize::Ui, FontStyle::Regular, theme.foreground, fclip, avail);
+                    origins.push((field, tx));
+                },
+            }
+            hits.push((r, hit));
+        };
+
+        // The active profile's name, and deleting it.
+        let in_profile = !self.config.profile.is_empty();
+        if in_profile {
+            label(list, y, row_h, "Name");
+            let confirm = self.confirm_delete;
+            let del_text = if confirm { "Click again to delete" } else { "\u{f1f8}  Delete" };
+            let del_w = text_width(del_text, &ui) + 20.0 * s;
+            let del = Rect::new(x0 + inner_w - del_w, y + ((row_h - field_h) / 2.0).round(), del_w, field_h);
+            let del_hover = hovered.as_ref() == Some(&Hit::SettingsDeleteProfile);
+            let bg = if confirm {
+                theme.error
+            } else if del_hover {
+                with_alpha(theme.error, 0.18)
+            } else {
+                with_alpha(theme.chrome_highlight, 0.55)
+            };
+            list.rounded(del.x, del.y, del.w, del.h, 6.0 * s, bg);
+            let fg = if confirm { theme.chrome_background } else if del_hover { theme.error } else { theme.foreground };
+            draw_text(list, del.x + 10.0 * s, del.y + 5.0 * s, del_text, &ui, FontSize::Ui, FontStyle::Regular, fg, clip, del_w);
+            hits.push((del, Hit::SettingsDeleteProfile));
+            let r = Rect::new(x0 + label_w, del.y, del.x - 8.0 * s - x0 - label_w, field_h);
+            text_field(list, &mut hits, r, Field::ProfileName, &self.config.profile, "");
+            y += row_h;
+        }
+
+        // Settings that are not about looks, also kept per profile.
+        label(list, y, row_h, "Shell");
+        let shell_placeholder = format!("{} (default)", self.shell());
+        let r = Rect::new(x0 + label_w, y + ((row_h - field_h) / 2.0).round(), inner_w - label_w, field_h);
+        text_field(list, &mut hits, r, Field::Shell, self.config.shell.program.as_deref().unwrap_or(""), &shell_placeholder);
+        y += row_h;
+        label(list, y, row_h, "Folders");
+        switch(list, &mut hits, y, self.config.sidebar.visible, Hit::SettingsFolderPanel);
+        y += row_h + 6.0 * s;
+        list.rect(panel_x + pad * 0.5, y, width - pad, 1.0, theme.chrome_highlight);
+        y += 14.0 * s;
+        self.field_origins = origins;
+
         // Theme presets: two columns of swatch chips drawn in each theme's own colors.
         draw_text(list, x0, y, "Theme", &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, inner_w);
         y += ui.height + 8.0 * s;
@@ -1048,25 +1193,6 @@ impl App {
         }
         y += sw + 16.0 * s;
 
-        // Chips used by the font and cursor rows.
-        let chip = |list: &mut DrawList, hits: &mut Vec<(Rect, Hit)>, x: f32, y: f32, text: &str, active: bool, hit: Hit| -> f32 {
-            let w = text_width(text, &ui) + 20.0 * s;
-            let h = (ui.height + 10.0 * s).round();
-            let r = Rect::new(x, y, w, h);
-            let bg = if active {
-                with_alpha(theme.accent, 0.2)
-            } else if hovered.as_ref() == Some(&hit) {
-                theme.chrome_highlight
-            } else {
-                with_alpha(theme.chrome_highlight, 0.55)
-            };
-            list.rounded(r.x, r.y, r.w, r.h, 6.0 * s, bg);
-            let color = if active { theme.accent } else { theme.foreground };
-            draw_text(list, x + 10.0 * s, y + 5.0 * s, text, &ui, FontSize::Ui, FontStyle::Regular, color, clip, w);
-            hits.push((r, hit));
-            w
-        };
-
         // Font family, wrapping onto more lines as needed.
         draw_text(list, x0, y, "Font", &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, inner_w);
         y += ui.height + 8.0 * s;
@@ -1109,16 +1235,6 @@ impl App {
             y += row_h;
         }
 
-        // Switches.
-        let switch = |list: &mut DrawList, hits: &mut Vec<(Rect, Hit)>, y: f32, on: bool, hit: Hit| {
-            let (w, h) = ((34.0 * s).round(), (18.0 * s).round());
-            let r = Rect::new(x0 + label_w, y + (row_h - h) / 2.0, w, h);
-            list.rounded(r.x, r.y, r.w, r.h, h / 2.0, if on { theme.accent } else { theme.chrome_highlight });
-            let knob = h - 4.0 * s;
-            let kx = if on { r.right() - knob - 2.0 * s } else { r.x + 2.0 * s };
-            list.rounded(kx, r.y + 2.0 * s, knob, knob, knob / 2.0, if on { theme.chrome_background } else { theme.chrome_dim });
-            hits.push((Rect::new(r.x - 4.0 * s, y, w + 8.0 * s, row_h), hit));
-        };
         label(list, y, row_h, "Blur");
         switch(list, &mut hits, y, self.config.window.blur, Hit::SettingsBlur);
         y += row_h;
@@ -1139,9 +1255,13 @@ impl App {
         list.rect(panel_x + pad * 0.5, y, width - pad, 1.0, theme.chrome_highlight);
         y += 10.0 * s;
         chip(list, &mut hits, x0, y, "Reset to defaults", false, Hit::SettingsReset);
-        let note = "Saved to config.toml";
-        let nw = text_width(note, &ui);
-        draw_text(list, x0 + inner_w - nw, y + 5.0 * s, note, &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, nw + 1.0);
+        let note = if self.config.profile.is_empty() {
+            "Saved to config.toml".to_string()
+        } else {
+            format!("Saved to profile \u{201c}{}\u{201d}", self.config.profile)
+        };
+        let nw = text_width(&note, &ui);
+        draw_text(list, x0 + inner_w - nw, y + 5.0 * s, &note, &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, nw + 1.0);
         y += chip_h2 + pad * 0.8;
 
         // Patch the background height now that the content is laid out.
@@ -1351,7 +1471,12 @@ impl App {
         let w = text_width(&text, &ui) + 28.0 * s;
         let h = ui.height + 16.0 * s;
         let c = self.frame.content;
-        let x = (c.x + (c.w - w) / 2.0).round();
+        // Beside the appearance panel rather than under it, where its own messages would hide.
+        let right = match self.settings_rect.filter(|_| self.show_settings) {
+            Some(panel) if panel.x - 12.0 * s - c.x >= w => panel.x - 12.0 * s,
+            _ => c.right(),
+        };
+        let x = (c.x + (right - c.x - w) / 2.0).round();
         let y = (c.bottom() - h - 18.0 * s).round();
         list.set_layer(LAYER_OVERLAY);
         list.rounded(x, y, w, h, 8.0 * s, self.theme.chrome_highlight);
