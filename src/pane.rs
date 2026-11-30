@@ -138,6 +138,13 @@ pub struct Pane {
     pub size: GridSize,
     pending_wakeup: Arc<AtomicBool>,
     pub kind: ShellKind,
+    /// Profile the pane was opened with ("" for the base settings). `None` follows the
+    /// window's profile.
+    pub profile: Option<String>,
+    /// The profile's own colors, when it has a theme.
+    pub theme: Option<Theme>,
+    /// Font the pane is drawn with, resolved during layout.
+    pub font: crate::font::FontSize,
     /// Dropping this wakes the reader thread up and makes it exit. (On Windows, closing the
     /// pseudo console when `master` drops ends the read instead.)
     #[cfg(unix)]
@@ -146,6 +153,8 @@ pub struct Pane {
 
 pub struct SpawnOptions<'a> {
     pub shell: &'a str,
+    /// Extra arguments, from a profile's command.
+    pub args: &'a [String],
     /// Integration script matching the shell's kind.
     pub integration: Option<&'a Path>,
     pub cwd: Option<&'a Path>,
@@ -181,6 +190,7 @@ impl Pane {
             (ShellKind::PowerShell, None) => cmd.arg("-NoLogo"),
             _ => {},
         }
+        cmd.args(opts.args);
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let cwd = opts.cwd.filter(|p| p.is_dir()).unwrap_or(&home);
         cmd.cwd(cwd);
@@ -289,6 +299,9 @@ impl Pane {
             size,
             pending_wakeup,
             kind,
+            profile: None,
+            theme: None,
+            font: crate::font::DEFAULT_FONT,
             #[cfg(unix)]
             _shutdown: shutdown_write,
         })
@@ -379,6 +392,47 @@ impl Drop for Pane {
     fn drop(&mut self) {
         let _ = self.killer.kill();
     }
+}
+
+/// Split a command line into words, honoring single and double quotes and backslash escapes.
+pub fn split_command(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') if matches!(chars.peek(), Some('"' | '\\')) => word.push(chars.next().unwrap()),
+            (Some(_), c) => word.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                in_word = true;
+            },
+            // Backslashes are path separators on Windows, so only treat them as escapes elsewhere.
+            (None, '\\') if !cfg!(windows) => {
+                if let Some(next) = chars.next() {
+                    word.push(next);
+                }
+                in_word = true;
+            },
+            (None, c) if c.is_whitespace() => {
+                if in_word {
+                    words.push(std::mem::take(&mut word));
+                    in_word = false;
+                }
+            },
+            (None, c) => {
+                word.push(c);
+                in_word = true;
+            },
+        }
+    }
+    if in_word {
+        words.push(word);
+    }
+    words
 }
 
 pub fn term_config(scrollback: usize, shape: CursorShape, blink: bool) -> TermConfig {
@@ -719,6 +773,14 @@ fn parse_file_url(url: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_commands() {
+        assert_eq!(split_command("ssh  my-box -p 2222"), ["ssh", "my-box", "-p", "2222"]);
+        assert_eq!(split_command(r#"bash -c "echo 'hi there'""#), ["bash", "-c", "echo 'hi there'"]);
+        assert_eq!(split_command("pwsh -NoLogo ''"), ["pwsh", "-NoLogo", ""]);
+        assert!(split_command("   ").is_empty());
+    }
 
     #[test]
     fn file_urls() {
