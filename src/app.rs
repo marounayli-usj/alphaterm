@@ -21,7 +21,7 @@ use winit::window::{CursorIcon, ResizeDirection, Window, WindowId};
 
 use crate::blocks;
 use crate::config::{self, Config, Theme};
-use crate::font::{FontSize, Fonts};
+use crate::font::{FontSize, Fonts, DEFAULT_FONT};
 use crate::git::{GitInfo, GitWorker};
 use crate::input::{self, MouseButton};
 use crate::layout::{Axis, Divider, Node, Rect, Tab};
@@ -68,6 +68,11 @@ pub enum Hit {
     SettingsFolderPanel,
     /// The open shortcuts panel; swallows clicks.
     ShortcutsPanel,
+    /// The arrow next to the new-tab button.
+    ProfileMenu,
+    /// A row of the profile menu: 0 is "Default" (no profile), then `config.profile_names`.
+    ProfileMenuOpen(usize),
+    ProfileMenuEdit,
 }
 
 #[derive(Debug, Clone)]
@@ -260,6 +265,13 @@ pub struct App {
     /// Profile given with `--profile`, used on reloads instead of the file's `profile` key
     /// until another profile is picked in this window.
     profile_pin: Option<String>,
+    /// The profile menu under the new-tab arrow is open.
+    pub profile_menu: bool,
+    /// The menu's rows ("" for Default) with each profile's colors, read when it opens.
+    pub menu_looks: Vec<(String, Theme)>,
+    /// Settings and colors of the profiles that tabs were opened with, by name ("" for the
+    /// base settings). The window's own profile is not in here: those panes use `config`.
+    pinned: HashMap<String, (Config, Theme)>,
     pub hover_link: Option<(PaneId, Link)>,
     pub resized_at: Option<Instant>,
     pub window_focused: bool,
@@ -332,6 +344,9 @@ impl App {
             toast: None,
             integration,
             profile_pin,
+            profile_menu: false,
+            menu_looks: Vec::new(),
+            pinned: HashMap::new(),
             hover_link: None,
             resized_at: None,
             window_focused: true,
@@ -375,22 +390,13 @@ impl App {
     }
 
     pub fn shell(&self) -> String {
-        if let Some(program) = self.config.shell.program.clone() {
-            return program;
-        }
-        if cfg!(windows) {
-            // Prefer PowerShell 7 and fall back to the built-in Windows PowerShell.
-            return if which("pwsh") { "pwsh.exe" } else { "powershell.exe" }.into();
-        }
-        std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
+        shell_command(&self.config).0
     }
 
-    fn cursor_shape(&self) -> CursorShape {
-        match self.config.cursor.shape.as_str() {
-            "block" => CursorShape::Block,
-            "underline" => CursorShape::Underline,
-            _ => CursorShape::Beam,
-        }
+    /// Cell metrics of a pane's font.
+    fn pane_metrics(&self, id: PaneId) -> Option<crate::font::CellMetrics> {
+        let font = self.panes.get(&id).map_or(DEFAULT_FONT, |p| p.font);
+        Some(self.renderer.as_ref()?.fonts.metrics(font))
     }
 
     // ------------------------------------------------------------------ layout
@@ -425,18 +431,28 @@ impl App {
         }
         self.frame = FrameLayout { width: w, height: h, tabbar, status, sidebar, content, panes, dividers };
 
-        let term = renderer.fonts.metrics(FontSize::Terminal);
         let pad = self.padding();
+        let zoom = self.font_size - self.config.font.size;
         let pane_rects = self.frame.panes.clone();
+        let Some(renderer) = &mut self.renderer else { return };
         for (id, rect) in pane_rects {
+            let Some(pane) = self.panes.get_mut(&id) else { continue };
+            // A pane opened with another profile uses that profile's font, zoomed along.
+            let own = pane.profile.as_deref().filter(|n| *n != self.config.profile).and_then(|n| self.pinned.get(n));
+            pane.font = match own {
+                Some((cfg, _)) => renderer.fonts.terminal_font(&cfg.font.family, cfg.font.size + zoom),
+                None => DEFAULT_FONT,
+            };
+            let term = renderer.fonts.metrics(pane.font);
             let size = grid_size(rect, pad, term.width, term.height);
-            if let Some(pane) = self.panes.get_mut(&id) {
-                pane.state.lock().images.cell_width = term.width;
-                pane.state.lock().images.cell_height = term.height;
-                if pane.size != size {
-                    pane.resize(size);
-                    self.resized_at = Some(Instant::now());
-                }
+            {
+                let mut st = pane.state.lock();
+                st.images.cell_width = term.width;
+                st.images.cell_height = term.height;
+            }
+            if pane.size != size {
+                pane.resize(size);
+                self.resized_at = Some(Instant::now());
             }
         }
         self.request_redraw();
@@ -448,29 +464,55 @@ impl App {
 
     // ------------------------------------------------------------------ panes & tabs
 
-    fn spawn_pane(&mut self, cwd: Option<PathBuf>, estimate: Rect) -> Option<PaneId> {
-        let renderer = self.renderer.as_ref()?;
-        let term = renderer.fonts.metrics(FontSize::Terminal);
-        let size = grid_size(estimate, self.padding(), term.width, term.height);
+    /// Start a pane. `profile` is the profile it is opened with ("" for the base settings), or
+    /// `None` to follow the window's profile.
+    fn spawn_pane(&mut self, cwd: Option<PathBuf>, estimate: Rect, profile: Option<String>) -> Option<PaneId> {
+        self.renderer.as_ref()?;
+        if let Some(name) = profile.as_deref().filter(|n| *n != self.config.profile) {
+            if !self.pinned.contains_key(name) {
+                let cfg = config::load(Some(name));
+                if cfg.profile != name {
+                    self.show_toast(format!("Unknown profile \u{201c}{name}\u{201d}"));
+                    return None;
+                }
+                if cfg.shell.integration && self.integration == (None, None) {
+                    self.integration = write_integration_files();
+                }
+                let theme = Theme::from_config(&cfg.colors);
+                self.pinned.insert(name.to_string(), (cfg, theme));
+            }
+        }
+        let own = profile.as_deref().filter(|n| *n != self.config.profile).and_then(|n| self.pinned.get(n)).cloned();
+        let (cfg, theme) = own.clone().unwrap_or_else(|| (self.config.clone(), self.theme.clone()));
+        let zoom = self.font_size - self.config.font.size;
+        let pad = self.padding();
+        let renderer = self.renderer.as_mut()?;
+        let font = if own.is_some() { renderer.fonts.terminal_font(&cfg.font.family, cfg.font.size + zoom) } else { DEFAULT_FONT };
+        let term = renderer.fonts.metrics(font);
+        let size = grid_size(estimate, pad, term.width, term.height);
         let id = self.next_id;
         self.next_id += 1;
-        let shell = self.shell();
+        let (shell, args) = shell_command(&cfg);
         let opts = SpawnOptions {
             shell: &shell,
+            args: &args,
             integration: match ShellKind::of(&shell) {
-                _ if !self.config.shell.integration => None,
+                _ if !cfg.shell.integration => None,
                 ShellKind::Bash => self.integration.0.as_deref(),
                 ShellKind::PowerShell => self.integration.1.as_deref(),
                 ShellKind::Other => None,
             },
             cwd: cwd.as_deref(),
-            scrollback: self.config.scrollback,
-            cursor_shape: self.cursor_shape(),
-            cursor_blink: self.config.cursor.blink,
-            theme: self.theme.clone(),
+            scrollback: cfg.scrollback,
+            cursor_shape: cursor_shape(&cfg),
+            cursor_blink: cfg.cursor.blink,
+            theme,
         };
         match Pane::spawn(id, &opts, size, self.proxy.clone()) {
-            Ok(pane) => {
+            Ok(mut pane) => {
+                pane.profile = profile;
+                pane.theme = own.map(|(_, theme)| theme);
+                pane.font = font;
                 {
                     let mut st = pane.state.lock();
                     st.images.cell_width = term.width;
@@ -490,7 +532,7 @@ impl App {
     /// Open a tab in the script's folder and run it there. The shell stays open afterwards so
     /// the output can be read.
     fn run_script(&mut self, script: &Path) {
-        let Some(id) = self.spawn_pane(script.parent().map(Path::to_path_buf), self.frame.content) else { return };
+        let Some(id) = self.spawn_pane(script.parent().map(Path::to_path_buf), self.frame.content, None) else { return };
         self.tabs.push(Tab { root: Node::Leaf(id), focused: id, attention: None });
         self.active = self.tabs.len() - 1;
         self.relayout();
@@ -576,7 +618,9 @@ impl App {
         } else {
             // The pane is busy: open the file in a new tab in its folder instead.
             let dir = drag.entry.path.parent().map(Path::to_path_buf);
-            let Some(new) = self.spawn_pane(dir, self.frame.content) else { return };
+            // Keep the pane's profile, so the editor looks like the pane it was dropped on.
+            let profile = self.panes.get(&id).and_then(|p| p.profile.clone());
+            let Some(new) = self.spawn_pane(dir, self.frame.content, profile) else { return };
             self.tabs.push(Tab { root: Node::Leaf(new), focused: new, attention: None });
             self.active = self.tabs.len() - 1;
             self.relayout();
@@ -594,9 +638,14 @@ impl App {
     }
 
     pub fn new_tab(&mut self) {
+        self.new_tab_with(None);
+    }
+
+    /// Open a tab with a profile ("" for the base settings), or `None` for the window's.
+    pub fn new_tab_with(&mut self, profile: Option<String>) {
         let cwd = self.focused_pane().and_then(|p| p.cwd());
         let estimate = self.frame.content;
-        let Some(id) = self.spawn_pane(cwd, estimate) else { return };
+        let Some(id) = self.spawn_pane(cwd, estimate, profile) else { return };
         self.tabs.push(Tab { root: Node::Leaf(id), focused: id, attention: None });
         self.active = self.tabs.len() - 1;
         self.relayout();
@@ -612,7 +661,9 @@ impl App {
             Axis::Horizontal => Rect::new(rect.x, rect.y, rect.w / 2.0, rect.h),
             Axis::Vertical => Rect::new(rect.x, rect.y, rect.w, rect.h / 2.0),
         };
-        let Some(id) = self.spawn_pane(cwd, half) else { return };
+        // The new pane keeps the profile of the one it splits.
+        let profile = self.focused_pane().and_then(|p| p.profile.clone());
+        let Some(id) = self.spawn_pane(cwd, half, profile) else { return };
         let tab = &mut self.tabs[self.active];
         tab.root.split(focused, id, axis);
         tab.focused = id;
@@ -939,9 +990,6 @@ impl App {
     /// away; the shell and scrollback apply to panes opened afterwards.
     fn apply_config(&mut self, config: Config) {
         self.theme = Theme::from_config(&config.colors);
-        for pane in self.panes.values() {
-            pane.state.lock().theme = self.theme.clone();
-        }
         let font_changed = config.font.family != self.config.font.family
             || config.font.size != self.config.font.size
             || config.font.ui_size != self.config.font.ui_size;
@@ -978,6 +1026,7 @@ impl App {
         if let Some(window) = &self.window {
             crate::platform::set_blur(window, self.config.window.blur);
         }
+        self.refresh_pinned();
         self.apply_cursor();
         self.relayout();
         if sidebar_shown {
@@ -1044,6 +1093,11 @@ impl App {
         }
         if self.profile_pin.as_deref() == Some(old.as_str()) {
             self.profile_pin = Some(new.clone());
+        }
+        for pane in self.panes.values_mut() {
+            if pane.profile.as_deref() == Some(old.as_str()) {
+                pane.profile = Some(new.clone());
+            }
         }
         self.apply_config(config::load(Some(&new)));
         self.show_toast(format!("Renamed to \u{201c}{new}\u{201d}"));
@@ -1212,6 +1266,11 @@ impl App {
             .focused_pane()
             .is_some_and(|p| p.state.lock().term.mode().contains(TermMode::ALT_SCREEN));
 
+        if self.profile_menu && mods.is_empty() && key == Key::Named(NamedKey::Escape) {
+            self.profile_menu = false;
+            self.request_redraw();
+            return true;
+        }
         if self.show_settings && mods.is_empty() && key == Key::Named(NamedKey::Escape) {
             self.toggle_settings();
             return true;
@@ -1249,6 +1308,14 @@ impl App {
                         }
                     },
                     "p" => self.cycle_profile(),
+                    // Ctrl+Shift+1..9: a new tab with the profile at that place in the menu.
+                    d @ ("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9") => {
+                        let n = d.parse::<usize>().unwrap_or(1) - 1;
+                        match self.menu_profile(n) {
+                            Some(name) => self.new_tab_with(Some(name)),
+                            None => self.show_toast(format!("No profile {}", n + 1)),
+                        }
+                    },
                     "]" => self.cycle_pane(1),
                     "[" => self.cycle_pane(-1),
                     "." | ">" => self.move_tab(1),
@@ -1328,6 +1395,11 @@ impl App {
         false
     }
 
+    /// The profile at row `n` of the profile menu: 0 is "Default", then each profile.
+    pub fn menu_profile(&self, n: usize) -> Option<String> {
+        if n == 0 { Some(String::new()) } else { self.config.profile_names.get(n - 1).cloned() }
+    }
+
     pub fn toggle_settings(&mut self) {
         self.commit_edit();
         self.confirm_delete = false;
@@ -1349,19 +1421,60 @@ impl App {
 
     fn apply_theme(&mut self) {
         self.theme = Theme::from_config(&self.config.colors);
-        for pane in self.panes.values() {
-            pane.state.lock().theme = self.theme.clone();
-        }
+        self.sync_panes();
         self.request_redraw();
     }
 
     fn apply_cursor(&mut self) {
-        let term_config = crate::pane::term_config(self.config.scrollback, self.cursor_shape(), self.config.cursor.blink);
-        for pane in self.panes.values() {
-            pane.state.lock().term.set_options(term_config.clone());
-        }
+        self.sync_panes();
         self.blink_epoch = Instant::now();
         self.request_redraw();
+    }
+
+    /// Re-read the profiles that tabs were opened with, after the config changed. Panes whose
+    /// profile is gone follow the window's again.
+    fn refresh_pinned(&mut self) {
+        let names: std::collections::BTreeSet<String> = self.panes.values().filter_map(|p| p.profile.clone()).collect();
+        self.pinned.clear();
+        let mut gone = Vec::new();
+        for name in names {
+            if name == self.config.profile {
+                continue;
+            }
+            let cfg = config::load(Some(&name));
+            if cfg.profile != name {
+                gone.push(name);
+                continue;
+            }
+            let theme = Theme::from_config(&cfg.colors);
+            self.pinned.insert(name, (cfg, theme));
+        }
+        for pane in self.panes.values_mut() {
+            if pane.profile.as_ref().is_some_and(|n| gone.contains(n)) {
+                pane.profile = None;
+            }
+        }
+        self.sync_panes();
+    }
+
+    /// Give every pane the colors and cursor of its profile (or the window's).
+    fn sync_panes(&mut self) {
+        let base = crate::pane::term_config(self.config.scrollback, cursor_shape(&self.config), self.config.cursor.blink);
+        for pane in self.panes.values_mut() {
+            let own = pane.profile.as_deref().filter(|n| *n != self.config.profile).and_then(|n| self.pinned.get(n));
+            let (theme, term_config) = match own {
+                Some((cfg, theme)) => {
+                    (Some(theme.clone()), crate::pane::term_config(cfg.scrollback, cursor_shape(cfg), cfg.cursor.blink))
+                },
+                None => (None, base.clone()),
+            };
+            {
+                let mut st = pane.state.lock();
+                st.theme = theme.clone().unwrap_or_else(|| self.theme.clone());
+                st.term.set_options(term_config);
+            }
+            pane.theme = theme;
+        }
     }
 
     /// Reload fonts after the family or size changed. Returns false if the font failed to load.
@@ -1697,6 +1810,20 @@ impl App {
             return;
         }
 
+        // The profile menu closes on any click; a click on one of its rows still acts.
+        if self.profile_menu {
+            self.profile_menu = false;
+            self.request_redraw();
+            match self.hit_at(x, y) {
+                Some(hit @ (Hit::ProfileMenuOpen(_) | Hit::ProfileMenuEdit)) => {
+                    self.activate_hit(hit, &window);
+                    return;
+                },
+                Some(Hit::ProfileMenu) => return,
+                _ => {},
+            }
+        }
+
         // A click anywhere but the field being edited saves it, and anywhere but the delete
         // button cancels a pending delete.
         let hit = self.hit_at(x, y);
@@ -1863,6 +1990,34 @@ impl App {
             Hit::Tab(i) => self.activate_tab(i),
             Hit::TabClose(i) => self.close_tab(i),
             Hit::NewTab => self.new_tab(),
+            Hit::ProfileMenu => {
+                self.profile_menu = !self.profile_menu;
+                if self.profile_menu {
+                    let names: Vec<String> = std::iter::once(String::new()).chain(self.config.profile_names.iter().cloned()).collect();
+                    self.menu_looks = names
+                        .into_iter()
+                        .map(|name| {
+                            let theme = if name == self.config.profile {
+                                self.theme.clone()
+                            } else {
+                                Theme::from_config(&config::load(Some(&name)).colors)
+                            };
+                            (name, theme)
+                        })
+                        .collect();
+                }
+                self.request_redraw();
+            },
+            Hit::ProfileMenuOpen(n) => {
+                if let Some(name) = self.menu_profile(n) {
+                    self.new_tab_with(Some(name));
+                }
+            },
+            Hit::ProfileMenuEdit => {
+                if !self.show_settings {
+                    self.toggle_settings();
+                }
+            },
             Hit::SidebarToggle => {
                 self.sidebar.visible = !self.sidebar.visible;
                 self.relayout();
@@ -1969,7 +2124,8 @@ impl App {
 
     fn on_wheel(&mut self, delta: MouseScrollDelta) {
         let (x, y) = self.mouse.pos;
-        let cell_h = self.renderer.as_ref().map_or(16.0, |r| r.fonts.metrics(FontSize::Terminal).height);
+        let target = self.pane_at(x, y).map(|(id, _)| id).or(self.focused_pane_id());
+        let cell_h = target.and_then(|id| self.pane_metrics(id)).map_or(16.0, |m| m.height);
         let lines = match delta {
             MouseScrollDelta::LineDelta(_, dy) => (dy * 3.0).round() as i32,
             MouseScrollDelta::PixelDelta(p) => {
@@ -2445,6 +2601,7 @@ impl App {
             "splith" => self.split(Some(Axis::Horizontal)),
             "splitv" => self.split(Some(Axis::Vertical)),
             "tab" => self.new_tab(),
+            "ptab" => self.new_tab_with(Some(arg.to_string())),
             "settings" => self.toggle_settings(),
             "profile" => self.switch_profile(arg.to_string()),
             "edit" => self.start_edit(if arg == "shell" { Field::Shell } else { Field::ProfileName }),
@@ -2610,6 +2767,36 @@ pub fn spawn_detached(program: &str, args: &[&std::ffi::OsStr]) {
 }
 
 /// Per-user scratch directory, shared with the shell integrations (which use the same paths).
+fn cursor_shape(cfg: &Config) -> CursorShape {
+    match cfg.cursor.shape.as_str() {
+        "block" => CursorShape::Block,
+        "underline" => CursorShape::Underline,
+        _ => CursorShape::Beam,
+    }
+}
+
+/// The program and arguments new panes start with. A configured program that is not a file
+/// is split like a command line, so `ssh my-box` works.
+fn shell_command(cfg: &Config) -> (String, Vec<String>) {
+    if let Some(program) = cfg.shell.program.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        if Path::new(program).is_file() {
+            return (program.to_string(), Vec::new());
+        }
+        let mut words = crate::pane::split_command(program);
+        if !words.is_empty() {
+            let first = words.remove(0);
+            return (first, words);
+        }
+    }
+    let shell = if cfg!(windows) {
+        // Prefer PowerShell 7 and fall back to the built-in Windows PowerShell.
+        if which("pwsh") { "pwsh.exe" } else { "powershell.exe" }.to_string()
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
+    };
+    (shell, Vec::new())
+}
+
 fn runtime_dir() -> PathBuf {
     if cfg!(windows) {
         return std::env::temp_dir().join("alphaterm");
@@ -2703,6 +2890,23 @@ mod tests {
         assert!(!is_text_file(&latin1));
         assert!(!is_text_file(&dir.join("missing")));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn shell_commands_from_config() {
+        let mut cfg = Config::default();
+        cfg.shell.program = Some("ssh my-box -p 2222".into());
+        assert_eq!(shell_command(&cfg), ("ssh".to_string(), vec!["my-box".to_string(), "-p".into(), "2222".into()]));
+        cfg.shell.program = Some("  ".into());
+        assert!(shell_command(&cfg).1.is_empty());
+        // An existing file is taken as is, even with spaces in its path.
+        let dir = std::env::temp_dir().join("alphaterm test shell");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("my shell");
+        std::fs::write(&file, "").unwrap();
+        cfg.shell.program = Some(file.to_string_lossy().into_owned());
+        assert_eq!(shell_command(&cfg), (file.to_string_lossy().into_owned(), Vec::new()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

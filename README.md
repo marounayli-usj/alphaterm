@@ -50,6 +50,7 @@ Every push to `main` publishes a release: GitHub Actions runs the tests, builds 
 | Ctrl+Shift+F2 / F5 | Edit / reload the config |
 | Ctrl+Shift+N | New window |
 | Ctrl+Shift+P | Next profile |
+| Ctrl+Shift+1 … 9 | New tab with a profile (1 is Default, then the profiles in file order) |
 | Ctrl+Shift+/ | Show all shortcuts (same as the **Shortcuts** button in the status bar) |
 
 Mouse: drag to select (double-click selects a word, triple-click a line). The selection is copied to the primary selection, and middle-click pastes it. Hold Shift to select inside apps that capture the mouse (vim, htop).
@@ -91,6 +92,10 @@ You don't need to edit the file to manage profiles. The appearance panel (the ge
 While a profile is active, everything changed in the panel is saved into its section and the base settings are left alone. With **Default** selected, the panel edits the base settings.
 
 `alphaterm --profile NAME` starts a window with a profile without changing the default, and `alphaterm --list-profiles` lists them. Colors, fonts, the cursor and the folder panel switch right away. The shell and scrollback apply to panes opened afterwards.
+
+### Tabs with their own profile
+
+The arrow next to the + button lists Default and every profile. Picking one (or pressing Ctrl+Shift+1 … 9) opens a new tab with that profile, while the rest of the window keeps its own. Such a tab has the profile's colors, font, cursor and shell, and its title starts with the profile's name. Splitting it keeps the profile. A shell setting that isn't a file is run as a command line, so `program = "ssh my-box"` gives a profile that opens straight into a server. Edits to a profile show up in the tabs opened with it, and if the profile is deleted those tabs go back to following the window.
 
 ## Shell integration
 

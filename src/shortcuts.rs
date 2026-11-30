@@ -65,6 +65,7 @@ pub const SECTIONS: &[Section] = &[
             ("Ctrl+Shift+Backspace", "Reset font size"),
             ("Ctrl+Shift+N", "New window"),
             ("Ctrl+Shift+P", "Next profile"),
+            ("Ctrl+Shift+1 … 9", "New tab with a profile"),
             ("Ctrl+Shift+F2", "Edit config"),
             ("Ctrl+Shift+F5", "Reload config"),
             ("Ctrl+Shift+/", "Show this list"),

@@ -13,12 +13,16 @@ pub enum FontStyle {
     BoldItalic,
 }
 
-/// Which size a glyph is rendered at.
+/// Which font a glyph is rendered with: a terminal font (index into the loaded terminal fonts,
+/// 0 being the app's default) or the UI font.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontSize {
-    Terminal,
+    Terminal(u16),
     Ui,
 }
+
+/// The app's default terminal font.
+pub const DEFAULT_FONT: FontSize = FontSize::Terminal(0);
 
 /// Pixel metrics of one character cell.
 #[derive(Debug, Clone, Copy)]
@@ -49,41 +53,75 @@ struct SizedFaces {
     metrics: CellMetrics,
 }
 
+struct TerminalFont {
+    family: String,
+    /// Size in points, before the display scale.
+    size_pt: f32,
+    faces: SizedFaces,
+}
+
 pub struct Fonts {
     rasterizer: Rasterizer,
     family: String,
-    terminal: SizedFaces,
+    scale: f32,
+    /// Index 0 is the default font; profiles add more on demand.
+    terminal: Vec<TerminalFont>,
     ui: SizedFaces,
 }
 
 impl Fonts {
     pub fn new(family: &str, size_pt: f32, ui_size_pt: f32, scale: f32) -> Result<Fonts, FontError> {
         let mut rasterizer = Rasterizer::new()?;
-        let terminal = load_faces(&mut rasterizer, family, Size::new(size_pt * scale))?;
+        let faces = load_faces(&mut rasterizer, family, Size::new(size_pt * scale))?;
         let ui = load_faces(&mut rasterizer, family, Size::new(ui_size_pt * scale))?;
-        Ok(Fonts { rasterizer, family: family.to_string(), terminal, ui })
+        let default = TerminalFont { family: family.to_string(), size_pt, faces };
+        Ok(Fonts { rasterizer, family: family.to_string(), scale, terminal: vec![default], ui })
     }
 
-    /// Reload the terminal font at a new size (font zoom or DPI change).
+    /// Reload the default font at a new size (font zoom or DPI change). Fonts loaded for
+    /// profiles are dropped; panes request them again on the next layout.
     pub fn resize(&mut self, size_pt: f32, ui_size_pt: f32, scale: f32) -> Result<(), FontError> {
         let family = self.family.clone();
-        self.terminal = load_faces(&mut self.rasterizer, &family, Size::new(size_pt * scale))?;
+        self.scale = scale;
+        let faces = load_faces(&mut self.rasterizer, &family, Size::new(size_pt * scale))?;
+        self.terminal = vec![TerminalFont { family: family.clone(), size_pt, faces }];
         self.ui = load_faces(&mut self.rasterizer, &family, Size::new(ui_size_pt * scale))?;
         Ok(())
     }
 
-    pub fn metrics(&self, size: FontSize) -> CellMetrics {
-        match size {
-            FontSize::Terminal => self.terminal.metrics,
-            FontSize::Ui => self.ui.metrics,
+    /// The terminal font for a family and size, loading it if needed. Falls back to the default
+    /// font when the family cannot be loaded.
+    pub fn terminal_font(&mut self, family: &str, size_pt: f32) -> FontSize {
+        let size_pt = size_pt.clamp(4.0, 72.0);
+        let same = |f: &TerminalFont| f.family == family && (f.size_pt - size_pt).abs() < 0.01;
+        if let Some(i) = self.terminal.iter().position(same) {
+            return FontSize::Terminal(i as u16);
+        }
+        match load_faces(&mut self.rasterizer, family, Size::new(size_pt * self.scale)) {
+            Ok(faces) => {
+                self.terminal.push(TerminalFont { family: family.to_string(), size_pt, faces });
+                FontSize::Terminal((self.terminal.len() - 1) as u16)
+            },
+            Err(err) => {
+                log::warn!("Could not load font {family:?} at {size_pt}pt: {err}");
+                DEFAULT_FONT
+            },
         }
     }
 
-    pub fn rasterize(&mut self, c: char, style: FontStyle, size: FontSize) -> Option<RasterGlyph> {
-        let faces = match size {
-            FontSize::Terminal => &self.terminal,
+    fn faces(&self, size: FontSize) -> &SizedFaces {
+        match size {
+            FontSize::Terminal(i) => &self.terminal.get(i as usize).unwrap_or(&self.terminal[0]).faces,
             FontSize::Ui => &self.ui,
-        };
+        }
+    }
+
+    pub fn metrics(&self, size: FontSize) -> CellMetrics {
+        self.faces(size).metrics
+    }
+
+    pub fn rasterize(&mut self, c: char, style: FontStyle, size: FontSize) -> Option<RasterGlyph> {
+        let faces = self.faces(size);
         let font_key = faces.keys[style as usize];
         let key = GlyphKey { character: c, font_key, size: faces.size };
         let glyph = match self.rasterizer.get_glyph(key) {

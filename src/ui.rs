@@ -156,7 +156,13 @@ impl App {
         let f = self.frame.clone();
 
         list.set_layer(LAYER_CONTENT);
+        // Each pane gets its own background, since a tab opened with a profile has its colors.
         list.rect(f.content.x, f.content.y, f.content.w, f.content.h, with_alpha(theme.background, op));
+        for (id, rect) in &f.panes {
+            if let Some(own) = self.panes.get(id).and_then(|p| p.theme.as_ref()) {
+                list.rect(rect.x, rect.y, rect.w, rect.h, with_alpha(own.background, op));
+            }
+        }
         list.rect(f.tabbar.x, f.tabbar.y, f.tabbar.w, f.tabbar.h, with_alpha(theme.chrome_background, op));
         list.rect(f.status.x, f.status.y, f.status.w, f.status.h, with_alpha(theme.chrome_background, op));
         if let Some(sb) = f.sidebar {
@@ -175,6 +181,7 @@ impl App {
         self.draw_entry_drag(&mut list);
         self.draw_shortcuts(&mut list, &hovered);
         self.draw_settings(&mut list, &hovered);
+        self.draw_profile_menu(&mut list, &hovered);
 
         // Borderless windows get no frame or shadow from KWin; outline the edge instead.
         let maximized = self.window.as_ref().is_some_and(|w| w.is_maximized());
@@ -256,7 +263,8 @@ impl App {
         // Tabs.
         let tabs_x0 = tb.x + 8.0 * s;
         let plus_w = (32.0 * s).round();
-        let avail = (x - 8.0 * s - plus_w - tabs_x0).max(40.0 * s);
+        let menu_w = (22.0 * s).round();
+        let avail = (x - 8.0 * s - plus_w - menu_w - tabs_x0).max(40.0 * s);
         let n = self.tabs.len().max(1) as f32;
         let tab_w = (avail / n).min(230.0 * s).floor();
         let top = tb.y + 7.0 * s;
@@ -268,8 +276,10 @@ impl App {
             let active = i == self.active;
             let hover = matches!(hovered, Some(Hit::Tab(j)) | Some(Hit::TabClose(j)) if *j == i);
             if active {
-                // Extend below the bar and clip, so only the top corners are rounded.
-                list.rect_clipped(r.x, r.y, r.w, r.h + radius, with_alpha(theme.background, op), radius, clip);
+                // Extend below the bar and clip, so only the top corners are rounded. The tab
+                // takes its pane's background, which a profile may have changed.
+                let bg = self.panes.get(&self.tabs[i].focused).and_then(|p| p.theme.as_ref()).map_or(theme.background, |t| t.background);
+                list.rect_clipped(r.x, r.y, r.w, r.h + radius, with_alpha(bg, op), radius, clip);
             } else if hover {
                 list.rect_clipped(r.x, r.y + 2.0 * s, r.w, r.h - 6.0 * s, with_alpha(theme.chrome_highlight, 0.6), radius, clip);
             }
@@ -312,6 +322,81 @@ impl App {
         }
         self.icon(list, pr, '\u{ea60}', theme.chrome_dim, FontSize::Ui, clip);
         self.add_hit(pr, Hit::NewTab);
+
+        // Profile menu: a small arrow next to the new-tab button.
+        let mr = Rect::new(pr.right(), pr.y, menu_w, pr.h);
+        if self.profile_menu || hovered.as_ref() == Some(&Hit::ProfileMenu) {
+            list.rounded(mr.x, mr.y, mr.w, mr.h, 6.0 * s, theme.chrome_highlight);
+        }
+        let color = if self.profile_menu { theme.accent } else { theme.chrome_dim };
+        self.icon(list, mr, '\u{f078}', color, FontSize::Ui, clip);
+        self.add_hit(mr, Hit::ProfileMenu);
+    }
+
+    /// The list of profiles under the new-tab arrow, each opening a new tab.
+    fn draw_profile_menu(&mut self, list: &mut DrawList, hovered: &Option<Hit>) {
+        if !self.profile_menu {
+            return;
+        }
+        let Some(anchor) = self.hits.iter().find(|h| h.hit == Hit::ProfileMenu).map(|h| h.rect) else { return };
+        let s = self.scale;
+        let theme = self.theme.clone();
+        let ui = self.fonts().metrics(FontSize::Ui);
+        let rows = self.menu_looks.clone();
+        let row_h = (ui.height + 14.0 * s).round();
+        let width = (280.0 * s).round();
+        let pad = (6.0 * s).round();
+        let height = pad * 2.0 + row_h * (rows.len() + 1) as f32 + 1.0;
+        let x = (anchor.x - 8.0 * s).min(self.frame.width - width - 8.0 * s).max(8.0 * s);
+        let y = anchor.bottom() + 6.0 * s;
+        list.set_layer(LAYER_MODAL);
+        for i in 1..=3 {
+            let e = i as f32 * 3.0 * s;
+            list.rounded(x - e, y - e + 4.0 * s, width + 2.0 * e, height + 2.0 * e, 10.0 * s + e, [0.0, 0.0, 0.0, 0.08]);
+        }
+        list.rounded(x - 1.0, y - 1.0, width + 2.0, height + 2.0, 9.0 * s, theme.chrome_highlight);
+        list.rounded(x, y, width, height, 8.0 * s, theme.chrome_background);
+        let clip = [x, y, x + width, y + height];
+        let mut hits = Vec::new();
+        let mut row_y = y + pad;
+        for (i, (name, look)) in rows.iter().enumerate() {
+            let r = Rect::new(x + pad, row_y, width - 2.0 * pad, row_h);
+            let hit = Hit::ProfileMenuOpen(i);
+            if hovered.as_ref() == Some(&hit) {
+                list.rounded(r.x, r.y, r.w, r.h, 5.0 * s, theme.chrome_highlight);
+            }
+            // A dot in the profile's own accent and background colors.
+            let d = (ui.height * 0.75).round();
+            let dy = r.y + (r.h - d) / 2.0;
+            list.rounded(r.x + 8.0 * s, dy, d, d, d / 2.0, look.accent);
+            list.rounded(r.x + 8.0 * s + d * 0.25, dy + d * 0.25, d * 0.5, d * 0.5, d / 4.0, look.background);
+            let ty = r.y + ((r.h - ui.height) / 2.0).round();
+            let name_x = r.x + 16.0 * s + d;
+            let label = if name.is_empty() { "Default" } else { name.as_str() };
+            // This window's profile is the one plain new tabs get.
+            let style = if *name == self.config.profile { FontStyle::Bold } else { FontStyle::Regular };
+            draw_text(list, name_x, ty, label, &ui, FontSize::Ui, style, theme.foreground, clip, r.right() - name_x - 90.0 * s);
+            if i < 9 {
+                let keys = format!("Ctrl+Shift+{}", i + 1);
+                let kw = text_width(&keys, &ui);
+                draw_text(list, r.right() - kw - 8.0 * s, ty, &keys, &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, kw + 1.0);
+            }
+            hits.push((r, hit));
+            row_y += row_h;
+        }
+        list.rect(x + pad, row_y, width - 2.0 * pad, 1.0, theme.chrome_highlight);
+        let r = Rect::new(x + pad, row_y + 1.0, width - 2.0 * pad, row_h);
+        if hovered.as_ref() == Some(&Hit::ProfileMenuEdit) {
+            list.rounded(r.x, r.y, r.w, r.h, 5.0 * s, theme.chrome_highlight);
+        }
+        let ty = r.y + ((r.h - ui.height) / 2.0).round();
+        let end = draw_text(list, r.x + 8.0 * s, ty, "\u{f013}", &ui, FontSize::Ui, FontStyle::Regular, theme.chrome_dim, clip, 30.0 * s);
+        draw_text(list, end + 8.0 * s, ty, "Edit profiles", &ui, FontSize::Ui, FontStyle::Regular, theme.foreground, clip, r.w);
+        hits.push((r, Hit::ProfileMenuEdit));
+        for (r, hit) in hits {
+            self.add_hit(r, hit);
+        }
+        list.set_layer(LAYER_CONTENT);
     }
 
     /// Draw an icon glyph centered in `r`.
@@ -334,7 +419,12 @@ impl App {
         let Some(pane) = self.panes.get(&tab.focused) else { return "shell".into() };
         let count = tab.root.leaves().len();
         let suffix = if count > 1 { format!(" [{count}]") } else { String::new() };
-        let prefix = pane.foreground_program().map(|p| format!("{p} · ")).unwrap_or_default();
+        let mut prefix = pane.foreground_program().map(|p| format!("{p} · ")).unwrap_or_default();
+        // Name the profile of a tab opened with one other than the window's.
+        if let Some(name) = pane.profile.as_deref().filter(|n| *n != self.config.profile) {
+            let name = if name.is_empty() { "Default" } else { name };
+            prefix = format!("{name} · {prefix}");
+        }
         let room = max_chars.saturating_sub(prefix.chars().count() + suffix.chars().count()).max(4);
         let cwd = pane.cwd().map(|p| short_path(&p, room)).unwrap_or_else(|| "~".into());
         format!("{prefix}{cwd}{suffix}")
@@ -382,9 +472,11 @@ impl App {
         uploads: &mut Vec<Arc<ImageData>>,
     ) {
         let Some(pane) = self.panes.get(&id) else { return };
-        let theme = self.theme.clone();
+        // A pane opened with a profile may have its own colors and font.
+        let theme = pane.theme.clone().unwrap_or_else(|| self.theme.clone());
+        let font = pane.font;
         let s = self.scale;
-        let m = self.fonts().metrics(FontSize::Terminal);
+        let m = self.fonts().metrics(font);
         let ui = self.fonts().metrics(FontSize::Ui);
         let (cw, ch) = (m.width, m.height);
         let pad = self.padding();
@@ -533,11 +625,11 @@ impl App {
                     let drawn = builtin_glyph(list, cell.c, x, y, cw, ch, fg, clip);
                     list.set_layer(LAYER_CONTENT);
                     if !drawn {
-                        list.glyph(GlyphCmd { x, y: y + m.baseline, c: cell.c, style, size: FontSize::Terminal, color: fg, clip });
+                        list.glyph(GlyphCmd { x, y: y + m.baseline, c: cell.c, style, size: font, color: fg, clip });
                     }
                     if let Some(extra) = cell.zerowidth() {
                         for &c in extra {
-                            list.glyph(GlyphCmd { x, y: y + m.baseline, c, style, size: FontSize::Terminal, color: fg, clip });
+                            list.glyph(GlyphCmd { x, y: y + m.baseline, c, style, size: font, color: fg, clip });
                         }
                     }
                 }
