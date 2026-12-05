@@ -111,6 +111,38 @@ pub struct Renderer {
     pub fonts: Fonts,
 }
 
+/// Create a surface for the window on the given backends and pick an adapter that can draw to it.
+fn open_adapter(
+    window: &Arc<Window>,
+    display: winit::event_loop::OwnedDisplayHandle,
+    backends: wgpu::Backends,
+) -> anyhow_like::Result<(wgpu::Surface<'static>, wgpu::Adapter)> {
+    let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
+    desc.backends = backends;
+    // DirectX 12 only presents with an alpha channel when its swapchain is on a composition
+    // visual; one made directly from the window is always opaque.
+    desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    let instance = wgpu::Instance::new(desc);
+    let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
+
+    let request = |fallback: bool| {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: fallback,
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))
+    };
+    // Machines without a usable GPU (VMs, remote desktops) still have a software adapter,
+    // such as WARP on Windows, which is only offered when asked for explicitly.
+    let adapter = request(false).or_else(|err| {
+        log::warn!("No GPU adapter ({err}); trying a software renderer");
+        request(true)
+    });
+    let adapter = adapter.map_err(|e| e.to_string())?;
+    Ok((surface, adapter))
+}
+
 impl Renderer {
     pub fn new(
         window: Arc<Window>,
@@ -118,33 +150,26 @@ impl Renderer {
         fonts: Fonts,
         backend: &str,
     ) -> anyhow_like::Result<Renderer> {
-        let backends = match backend {
-            "vulkan" => wgpu::Backends::VULKAN,
-            "gl" => wgpu::Backends::GL,
-            "dx12" => wgpu::Backends::DX12,
-            // Vulkan plus the platform's native API (DirectX 12 on Windows), and OpenGL.
-            _ => wgpu::Backends::PRIMARY | wgpu::Backends::GL,
+        // Vulkan plus the platform's native API, and OpenGL.
+        let any = wgpu::Backends::PRIMARY | wgpu::Backends::GL;
+        let attempts: &[wgpu::Backends] = match backend {
+            "vulkan" => &[wgpu::Backends::VULKAN],
+            "gl" => &[wgpu::Backends::GL],
+            "dx12" => &[wgpu::Backends::DX12],
+            // On Windows only DirectX 12 can present a window with an alpha channel, so it is
+            // tried first, software adapter included.
+            _ if cfg!(windows) => &[wgpu::Backends::DX12, any],
+            _ => &[any],
         };
-        let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
-        desc.backends = backends;
-        let instance = wgpu::Instance::new(desc);
-        let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
-
-        let request = |fallback: bool| {
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::LowPower,
-                force_fallback_adapter: fallback,
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            }))
-        };
-        // Machines without a usable GPU (VMs, remote desktops) still have a software adapter,
-        // such as WARP on Windows, which is only offered when asked for explicitly.
-        let adapter = request(false).or_else(|err| {
-            log::warn!("No GPU adapter ({err}); trying a software renderer");
-            request(true)
-        });
-        let adapter = adapter.map_err(|e| e.to_string())?;
+        let mut opened = Err("no GPU backend to try".to_string());
+        for &backends in attempts {
+            opened = open_adapter(&window, display.clone(), backends);
+            match &opened {
+                Ok(_) => break,
+                Err(err) => log::warn!("No adapter for {backends:?}: {err}"),
+            }
+        }
+        let (surface, adapter) = opened?;
         let info = adapter.get_info();
         log::info!("Using GPU adapter: {} ({:?})", info.name, info.backend);
 
@@ -175,7 +200,7 @@ impl Renderer {
         config.alpha_mode = if premultiplied { wgpu::CompositeAlphaMode::PreMultiplied } else { caps.alpha_modes[0] };
         // wgpu's GL backend reports only "opaque", but on Wayland its EGL surface keeps the
         // alpha channel and the compositor blends it.
-        let transparent = premultiplied || info.backend == wgpu::Backend::Gl;
+        let transparent = premultiplied || (cfg!(unix) && info.backend == wgpu::Backend::Gl);
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 1;
         surface.configure(&device, &config);
