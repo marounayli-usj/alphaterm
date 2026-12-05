@@ -184,8 +184,7 @@ impl Pane {
             },
             (ShellKind::PowerShell, Some(script)) => {
                 // The profile still loads first; the script then wraps the prompt.
-                let quoted = script.to_string_lossy().replace('\'', "''");
-                cmd.args(["-NoLogo", "-NoExit", "-Command", &format!(". '{quoted}'")]);
+                cmd.args(["-NoLogo", "-NoExit", "-Command", &powershell_load_command(script)]);
             },
             (ShellKind::PowerShell, None) => cmd.arg("-NoLogo"),
             _ => {},
@@ -386,6 +385,14 @@ impl Pane {
             Some(name.to_string_lossy().into_owned())
         }
     }
+}
+
+/// The PowerShell command that loads the integration script. The file is read as text and run
+/// as a script block: Windows' default execution policy refuses to run `.ps1` files, and it
+/// does not apply to code that is not a script file.
+fn powershell_load_command(script: &Path) -> String {
+    let quoted = script.to_string_lossy().replace('\'', "''");
+    format!(". ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 -LiteralPath '{quoted}')))")
 }
 
 impl Drop for Pane {
@@ -780,6 +787,15 @@ mod tests {
         assert_eq!(split_command(r#"bash -c "echo 'hi there'""#), ["bash", "-c", "echo 'hi there'"]);
         assert_eq!(split_command("pwsh -NoLogo ''"), ["pwsh", "-NoLogo", ""]);
         assert!(split_command("   ").is_empty());
+    }
+
+    #[test]
+    fn powershell_loads_the_integration_as_text() {
+        let cmd = powershell_load_command(Path::new(r"C:\Users\it's me\alphaterm\powershell-integration.ps1"));
+        assert_eq!(
+            cmd,
+            r". ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 -LiteralPath 'C:\Users\it''s me\alphaterm\powershell-integration.ps1')))"
+        );
     }
 
     #[test]

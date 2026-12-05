@@ -9,6 +9,7 @@ A GPU-rendered terminal for Linux (Wayland and X11, made with KDE Plasma in mind
 - Ctrl+click on URLs and file paths. `path:line:col` opens in VS Code at that line.
 - Inline images (kitty graphics protocol and iTerm2 `imgcat`).
 - Tokyo Night colors, JetBrainsMono Nerd Font, 92% opacity with KDE blur.
+- Icons with any font: if the font you pick is not a Nerd Font, alphaterm draws icons from a built-in copy of Symbols Nerd Font, both in its own interface and in program output.
 
 ## Install
 
@@ -22,7 +23,7 @@ This builds a release binary to `~/.local/bin/alphaterm` and adds **alphaterm** 
 
 Download `alphaterm-<version>-setup.exe` from the [latest release](https://github.com/marounayli-usj/alphaterm/releases/latest) and run it. It installs for your user only (no administrator prompt) and adds alphaterm to the Start Menu and to Settings > Apps for uninstalling. The installer is not code-signed yet, so SmartScreen may warn on first run: click **More info**, then **Run anyway**.
 
-On Windows, alphaterm starts PowerShell 7 (`pwsh`), falling back to Windows PowerShell 5.1. Command blocks, folder tracking and silent folder changes come from a PowerShell integration script loaded after your profile. Window transparency and blur are not implemented on Windows yet.
+On Windows, alphaterm starts PowerShell 7 (`pwsh`), falling back to Windows PowerShell 5.1. Command blocks, folder tracking and silent folder changes come from a PowerShell integration script loaded after your profile. alphaterm runs the script's text directly, so it works with the default execution policy and you do not need to allow scripts. If JetBrainsMono Nerd Font is not installed, alphaterm uses Cascadia Mono or Consolas. Window transparency and blur are not implemented on Windows yet.
 
 To build it yourself, cross-compile from Linux with `./build-windows.sh` (needs `mingw-w64-gcc` and `rustup target add x86_64-pc-windows-gnu`). This puts `alphaterm.exe` and `install.ps1` in `dist/windows/`, plus the setup wizard if NSIS is installed (`sudo apt install nsis`).
 
@@ -104,3 +105,5 @@ For bash, alphaterm starts the shell with `--rcfile`, pointing at a small script
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your option.
+
+The binary includes Symbols Nerd Font (`assets/fonts/`), distributed by the Nerd Fonts project under the [MIT license](assets/fonts/SymbolsNerdFont-LICENSE). The icon sets inside it keep their own licenses, listed in the Nerd Fonts [license audit](https://github.com/ryanoasis/nerd-fonts/blob/master/license-audit.md).
