@@ -100,4 +100,13 @@ impl DrawList {
     pub fn image(&mut self, cmd: ImageCmd) {
         self.layer().images.push(cmd);
     }
+
+    /// Add everything in `other` after what each layer already holds.
+    pub fn append(&mut self, other: DrawList) {
+        for (layer, more) in self.layers.iter_mut().zip(other.layers) {
+            layer.rects.extend(more.rects);
+            layer.images.extend(more.images);
+            layer.glyphs.extend(more.glyphs);
+        }
+    }
 }
