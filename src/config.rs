@@ -50,7 +50,7 @@ pub struct Config {
     pub shell: ShellConfig,
     pub colors: ColorsConfig,
     pub scrollback: usize,
-    /// Wgpu backend: "auto", "vulkan" or "gl".
+    /// Wgpu backend: "auto", "vulkan", "gl" or "dx12".
     pub gpu_backend: String,
     /// The active profile, "" for none. Its `[profiles.<name>]` settings are already merged in.
     #[serde(skip)]
