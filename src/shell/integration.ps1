@@ -1,7 +1,8 @@
 # alphaterm shell integration for PowerShell (7 and Windows PowerShell 5.1).
-# Loaded with `pwsh -NoExit -Command ". '<this file>'"`, after your normal profile. It adds
-# OSC 133 command marks (for command blocks), folder reports (OSC 7 and OSC 9;9) and the hidden
-# key the folder panel uses to change folder without printing a command.
+# alphaterm reads this file and runs its text as a script block, after your normal profile, so
+# the execution policy for script files does not block it. It adds OSC 133 command marks (for
+# command blocks), folder reports (OSC 7 and OSC 9;9) and the hidden key the folder panel uses
+# to change folder without printing a command.
 
 if ($global:__alphaterm_integrated) { return }
 $global:__alphaterm_integrated = $true

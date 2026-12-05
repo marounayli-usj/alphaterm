@@ -81,6 +81,7 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 name = "alphaterm"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "alacritty_terminal",
  "base64 0.23.1",
  "bytemuck",
