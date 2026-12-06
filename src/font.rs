@@ -127,10 +127,11 @@ impl Fonts {
 
     pub fn rasterize(&mut self, c: char, style: FontStyle, size: FontSize) -> Option<RasterGlyph> {
         let faces = self.faces(size);
-        if faces.builtin_icons && is_private_use(c) {
-            if let Some(glyph) = self.icons.as_ref().and_then(|font| rasterize_icon(font, c, faces.size.as_px(), &faces.metrics)) {
-                return Some(glyph);
-            }
+        if faces.builtin_icons
+            && is_private_use(c)
+            && let Some(glyph) = self.icons.as_ref().and_then(|font| rasterize_icon(font, c, faces.size.as_px(), &faces.metrics))
+        {
+            return Some(glyph);
         }
         let font_key = faces.keys[style as usize];
         let key = GlyphKey { character: c, font_key, size: faces.size };
@@ -149,7 +150,7 @@ impl Fonts {
         let (pixels, colored) = match glyph.buffer {
             BitmapBuffer::Rgb(buf) => {
                 let mut out = Vec::with_capacity(count * 4);
-                for px in buf.chunks_exact(3).take(count) {
+                for px in buf.as_chunks::<3>().0.iter().take(count) {
                     // Grayscale AA produces equal channels; average LCD output down to gray.
                     let a = ((px[0] as u16 + px[1] as u16 + px[2] as u16) / 3) as u8;
                     out.extend_from_slice(&[255, 255, 255, a]);
@@ -258,7 +259,7 @@ fn rasterize_stretched(font: &FontRef<'_>, id: ab_glyph::GlyphId, cell: &CellMet
 /// A transparent mask glyph bitmap: white with zero coverage.
 fn blank_mask(width: u32, height: u32) -> Vec<u8> {
     let mut pixels = vec![255u8; (width * height * 4) as usize];
-    pixels.chunks_exact_mut(4).for_each(|px| px[3] = 0);
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px[3] = 0);
     pixels
 }
 
@@ -303,7 +304,7 @@ mod tests {
         assert!((12..=16).contains(&gear.width) && (13..=16).contains(&gear.height), "{}x{}", gear.width, gear.height);
         // It stays inside the line.
         assert!(gear.top <= cell.baseline as i32 && gear.top - gear.height as i32 >= cell.baseline as i32 - cell.height as i32);
-        assert!(gear.pixels.chunks_exact(4).any(|px| px[3] == 255));
+        assert!(gear.pixels.as_chunks::<4>().0.iter().any(|px| px[3] == 255));
         assert!(rasterize_icon(&font, '\u{10fffd}', 14.0, &cell).is_none());
     }
 

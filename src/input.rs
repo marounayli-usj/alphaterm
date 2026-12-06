@@ -73,10 +73,11 @@ pub fn encode_key(key: &Key, key_plain: &Key, text: Option<&str>, mods: Modifier
     }
 
     // AltGr arrives as Ctrl+Alt on Windows; when it produced a printable character, send that.
-    if mods.control_key() && mods.alt_key() {
-        if let Some(t) = text.filter(|t| !t.is_empty() && t.chars().all(|c| !c.is_control())) {
-            return Some(t.as_bytes().to_vec());
-        }
+    if mods.control_key()
+        && mods.alt_key()
+        && let Some(t) = text.filter(|t| !t.is_empty() && t.chars().all(|c| !c.is_control()))
+    {
+        return Some(t.as_bytes().to_vec());
     }
 
     if mods.control_key() {

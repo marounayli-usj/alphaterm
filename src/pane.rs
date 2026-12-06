@@ -705,11 +705,11 @@ fn handle_osc(st: &mut PaneState, processor: &mut Processor, payload: &[u8], eve
                 "7" => parse_file_url(rest),
                 _ => rest.strip_prefix("9;").map(|p| PathBuf::from(p.trim_matches('"'))),
             };
-            if let Some(path) = path.filter(|p| !p.as_os_str().is_empty()) {
-                if st.cwd.as_deref() != Some(path.as_path()) {
-                    st.cwd = Some(path);
-                    events.push(OscEvent::Cwd);
-                }
+            if let Some(path) = path.filter(|p| !p.as_os_str().is_empty())
+                && st.cwd.as_deref() != Some(path.as_path())
+            {
+                st.cwd = Some(path);
+                events.push(OscEvent::Cwd);
             }
         },
         _ => {},
@@ -733,7 +733,7 @@ fn erase_previous_prompt(st: &mut PaneState, processor: &mut Processor) {
 /// Parse `file://host/path` with percent-encoding.
 fn parse_file_url(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
-    let bytes = rest[rest.find('/')?..].as_bytes();
+    let bytes = &rest.as_bytes()[rest.find('/')?..];
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {

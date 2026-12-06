@@ -383,10 +383,10 @@ pub fn visible_rows<T>(term: &Term<T>, blocks: &Blocks, alt_screen: bool) -> Vec
     for &id in &blocks.collapsed {
         let Some(mark) = find_mark(term, id, bottom, usize::MAX) else { continue };
         let Some(span) = spans_in_range(term, blocks, mark, mark).into_iter().find(|s| s.id == id) else { continue };
-        if let Some(start) = span.output_start {
-            if start <= span.end {
-                ranges.push((start, span.end, id));
-            }
+        if let Some(start) = span.output_start
+            && start <= span.end
+        {
+            ranges.push((start, span.end, id));
         }
     }
     if ranges.is_empty() {

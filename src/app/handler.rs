@@ -30,11 +30,11 @@ impl App {
                 }
             },
             TermEvent::Bell => {
-                if let Some(tab) = self.tabs.iter_mut().enumerate().find(|(_, t)| t.root.leaves().contains(&id)) {
-                    if tab.0 != self.active {
-                        tab.1.attention = Some(self.theme.accent);
-                        self.request_redraw();
-                    }
+                if let Some(tab) = self.tabs.iter_mut().enumerate().find(|(_, t)| t.root.leaves().contains(&id))
+                    && tab.0 != self.active
+                {
+                    tab.1.attention = Some(self.theme.accent);
+                    self.request_redraw();
                 }
             },
             TermEvent::CursorBlinkingChange => self.request_redraw(),
@@ -48,13 +48,13 @@ impl App {
             return;
         }
         let (list, uploads) = self.build_frame();
-        if let Some(title) = self.tabs.get(self.active).map(|_| self.window_title_text()) {
-            if title != self.window_title {
-                if let Some(window) = &self.window {
-                    window.set_title(&title);
-                }
-                self.window_title = title;
+        if let Some(title) = self.tabs.get(self.active).map(|_| self.window_title_text())
+            && title != self.window_title
+        {
+            if let Some(window) = &self.window {
+                window.set_title(&title);
             }
+            self.window_title = title;
         }
         let Some(renderer) = self.renderer.as_mut() else { return };
         for image in uploads {
@@ -63,20 +63,20 @@ impl App {
             }
         }
 
-        if let Some((path, when)) = &self.test.screenshot {
-            if Instant::now() >= *when {
-                let (w, h, pixels) = renderer.capture(&list);
-                match image::RgbaImage::from_raw(w, h, pixels) {
-                    Some(img) => match img.save(path) {
-                        Ok(()) => log::info!("Saved screenshot to {}", path.display()),
-                        Err(e) => log::error!("Screenshot failed: {e}"),
-                    },
-                    None => log::error!("Screenshot buffer has the wrong size"),
-                }
-                self.test.screenshot = None;
-                self.should_exit = true;
-                return;
+        if let Some((path, when)) = &self.test.screenshot
+            && Instant::now() >= *when
+        {
+            let (w, h, pixels) = renderer.capture(&list);
+            match image::RgbaImage::from_raw(w, h, pixels) {
+                Some(img) => match img.save(path) {
+                    Ok(()) => log::info!("Saved screenshot to {}", path.display()),
+                    Err(e) => log::error!("Screenshot failed: {e}"),
+                },
+                None => log::error!("Screenshot buffer has the wrong size"),
             }
+            self.test.screenshot = None;
+            self.should_exit = true;
+            return;
         }
         renderer.render(&list);
     }
@@ -173,10 +173,10 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.pending_command.as_ref().is_some_and(|(p, _, _)| *p == id) {
                     self.send_pending_command();
                 }
-                if self.retype.as_ref().is_some_and(|(p, _)| *p == id) {
-                    if let (Some((_, text)), Some(pane)) = (self.retype.take(), self.panes.get(&id)) {
-                        pane.write(text.into_bytes());
-                    }
+                if self.retype.as_ref().is_some_and(|(p, _)| *p == id)
+                    && let (Some((_, text)), Some(pane)) = (self.retype.take(), self.panes.get(&id))
+                {
+                    pane.write(text.into_bytes());
                 }
             },
             UserEvent::CwdChanged(id) => {

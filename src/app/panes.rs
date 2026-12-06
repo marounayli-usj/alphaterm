@@ -19,19 +19,19 @@ impl App {
     /// `None` to follow the window's profile.
     fn spawn_pane(&mut self, cwd: Option<PathBuf>, estimate: Rect, profile: Option<String>) -> Option<PaneId> {
         self.renderer.as_ref()?;
-        if let Some(name) = profile.as_deref().filter(|n| *n != self.config.profile) {
-            if !self.pinned.contains_key(name) {
-                let cfg = config::load(Some(name));
-                if cfg.profile != name {
-                    self.show_toast(format!("Unknown profile \u{201c}{name}\u{201d}"));
-                    return None;
-                }
-                if cfg.shell.integration && self.integration == (None, None) {
-                    self.integration = write_integration_files();
-                }
-                let theme = Theme::from_config(&cfg.colors);
-                self.pinned.insert(name.to_string(), (cfg, theme));
+        if let Some(name) = profile.as_deref().filter(|n| *n != self.config.profile)
+            && !self.pinned.contains_key(name)
+        {
+            let cfg = config::load(Some(name));
+            if cfg.profile != name {
+                self.show_toast(format!("Unknown profile \u{201c}{name}\u{201d}"));
+                return None;
             }
+            if cfg.shell.integration && self.integration == (None, None) {
+                self.integration = write_integration_files();
+            }
+            let theme = Theme::from_config(&cfg.colors);
+            self.pinned.insert(name.to_string(), (cfg, theme));
         }
         let own = profile.as_deref().filter(|n| *n != self.config.profile).and_then(|n| self.pinned.get(n)).cloned();
         let (cfg, theme) = own.clone().unwrap_or_else(|| (self.config.clone(), self.theme.clone()));
@@ -181,10 +181,10 @@ impl App {
     }
 
     pub(super) fn send_pending_command(&mut self) {
-        if let Some((id, command, _)) = self.pending_command.take() {
-            if let Some(pane) = self.panes.get(&id) {
-                pane.write(command);
-            }
+        if let Some((id, command, _)) = self.pending_command.take()
+            && let Some(pane) = self.panes.get(&id)
+        {
+            pane.write(command);
         }
     }
 
@@ -309,10 +309,10 @@ impl App {
     }
 
     pub(super) fn report_focus(&self, id: PaneId, focused: bool) {
-        if let Some(pane) = self.panes.get(&id) {
-            if pane.state.lock().term.mode().contains(TermMode::FOCUS_IN_OUT) {
-                pane.write(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
-            }
+        if let Some(pane) = self.panes.get(&id)
+            && pane.state.lock().term.mode().contains(TermMode::FOCUS_IN_OUT)
+        {
+            pane.write(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
         }
     }
 

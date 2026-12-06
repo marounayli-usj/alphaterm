@@ -64,13 +64,13 @@ impl App {
             p.text(right, y, &text, p.theme.chrome_dim, w + 1.0);
             right -= 16.0 * s;
         }
-        if self.resized_at.is_some() {
-            if let Some(pane) = self.focused_pane() {
-                let text = format!("{}×{}", pane.size.cols, pane.size.rows);
-                let w = p.text_width(&text);
-                right -= w;
-                p.bold(right, y, &text, p.theme.accent, w + 1.0);
-            }
+        if self.resized_at.is_some()
+            && let Some(pane) = self.focused_pane()
+        {
+            let text = format!("{}×{}", pane.size.cols, pane.size.rows);
+            let w = p.text_width(&text);
+            right -= w;
+            p.bold(right, y, &text, p.theme.accent, w + 1.0);
         }
         let hits = p.hits;
         self.add_hits(hits);

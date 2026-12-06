@@ -15,22 +15,22 @@ impl App {
             list.rect(d.line.x, d.line.y, d.line.w, d.line.h, theme.chrome_highlight);
         }
         // Accent the edges of the focused pane when there are splits.
-        if self.frame.panes.len() > 1 {
-            if let Some(rect) = self.focused_pane_id().and_then(|id| self.frame.panes.iter().find(|(p, _)| *p == id).map(|(_, r)| *r)) {
-                let c = with_alpha(theme.accent, 0.7);
-                let content = self.frame.content;
-                if rect.x > content.x {
-                    list.rect(rect.x - 1.0, rect.y, 1.0, rect.h, c);
-                }
-                if rect.right() < content.right() {
-                    list.rect(rect.right(), rect.y, 1.0, rect.h, c);
-                }
-                if rect.y > content.y {
-                    list.rect(rect.x, rect.y - 1.0, rect.w, 1.0, c);
-                }
-                if rect.bottom() < content.bottom() {
-                    list.rect(rect.x, rect.bottom(), rect.w, 1.0, c);
-                }
+        if self.frame.panes.len() > 1
+            && let Some(rect) = self.focused_pane_id().and_then(|id| self.frame.panes.iter().find(|(p, _)| *p == id).map(|(_, r)| *r))
+        {
+            let c = with_alpha(theme.accent, 0.7);
+            let content = self.frame.content;
+            if rect.x > content.x {
+                list.rect(rect.x - 1.0, rect.y, 1.0, rect.h, c);
+            }
+            if rect.right() < content.right() {
+                list.rect(rect.right(), rect.y, 1.0, rect.h, c);
+            }
+            if rect.y > content.y {
+                list.rect(rect.x, rect.y - 1.0, rect.w, 1.0, c);
+            }
+            if rect.bottom() < content.bottom() {
+                list.rect(rect.x, rect.bottom(), rect.w, 1.0, c);
             }
         }
         list.set_layer(LAYER_CONTENT);

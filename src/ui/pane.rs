@@ -131,16 +131,14 @@ impl App {
 
     /// Cursor visibility, blinking and shape; an unfocused pane shows a hollow block.
     fn cursor_look(&self, term: &Term<Listener>, focused: bool) -> CursorLook {
-        let content = term.renderable_content();
-        let cursor = content.cursor;
-        drop(content);
+        let cursor = term.renderable_content().cursor;
         let blinking = term.cursor_style().blinking && self.config.cursor.blink;
         let idle = Instant::now() - self.blink_epoch;
         let limit = self.config.cursor.stop_blinking_after;
         let blink_visible = !blinking
             || !self.window_focused
             || (limit > 0.0 && idle.as_secs_f32() >= limit)
-            || (idle.as_millis() / BLINK_MS as u128) % 2 == 0;
+            || (idle.as_millis() / BLINK_MS as u128).is_multiple_of(2);
         let has_focus = focused && self.window_focused;
         let shape = if !has_focus && cursor.shape != CursorShape::Hidden { CursorShape::HollowBlock } else { cursor.shape };
         let show = shape != CursorShape::Hidden && (blink_visible || !has_focus);
@@ -218,11 +216,11 @@ impl PaneView<'_> {
             }
 
             // Inline images.
-            if cell.extra.is_some() {
-                if let Some((pid, r, c)) = graphics::image_cell(cell) {
-                    self.draw_image(list, pid, x - c as f32 * cw, y - r as f32 * ch, placements, uploads);
-                    continue;
-                }
+            if cell.extra.is_some()
+                && let Some((pid, r, c)) = graphics::image_cell(cell)
+            {
+                self.draw_image(list, pid, x - c as f32 * cw, y - r as f32 * ch, placements, uploads);
+                continue;
             }
             self.draw_glyph(list, cell, x, y, fg);
             self.draw_decorations(list, cell, point, Rect::new(x, y, width, ch), fg);
@@ -413,11 +411,12 @@ impl PaneView<'_> {
                 list.rect_clipped(gx, y0 + 2.0 * s, gw, (y1 - y0 - 4.0 * s).max(gw), with_alpha(color, 0.8), gw / 2.0, clip);
             }
             // Hairline separator above each prompt, when the prompt's first line is visible.
-            if let Some(pr) = self.row_of(span.prompt_start) {
-                if span.prompt_start > term.grid().topmost_line() && pr > 0 {
-                    let sep_y = self.origin_y + pr as f32 * ch;
-                    list.rect_clipped(self.origin_x, sep_y, self.cols as f32 * self.cw, 1.0, with_alpha(theme.foreground, 0.08), 0.0, clip);
-                }
+            if let Some(pr) = self.row_of(span.prompt_start)
+                && span.prompt_start > term.grid().topmost_line()
+                && pr > 0
+            {
+                let sep_y = self.origin_y + pr as f32 * ch;
+                list.rect_clipped(self.origin_x, sep_y, self.cols as f32 * self.cw, 1.0, with_alpha(theme.foreground, 0.08), 0.0, clip);
             }
             let hovered_block = hover_row.is_some_and(|row| row >= r0 && row <= r1);
             if hovered_block && block.state != BlockState::Prompt {

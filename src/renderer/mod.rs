@@ -302,7 +302,7 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("rect_fs"),
                 compilation_options: Default::default(),
-                targets: &[blend.clone()],
+                targets: std::slice::from_ref(&blend),
             }),
             multiview_mask: None,
             cache: None,
@@ -692,7 +692,7 @@ impl Renderer {
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         for row in 0..height {
             let start = (row * bytes_per_row) as usize;
-            for px in data[start..start + (width * 4) as usize].chunks_exact(4) {
+            for px in data[start..start + (width * 4) as usize].as_chunks::<4>().0 {
                 let (r, g, b, a) = if bgra { (px[2], px[1], px[0], px[3]) } else { (px[0], px[1], px[2], px[3]) };
                 // The framebuffer is premultiplied; PNG wants straight alpha.
                 let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8 };

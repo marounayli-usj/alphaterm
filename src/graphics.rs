@@ -465,7 +465,7 @@ fn decode_kitty(cmd: &KittyCommand, data: &[u8]) -> Result<Decoded, String> {
             let rgba = if bpp == 4 {
                 bytes[..needed].to_vec()
             } else {
-                bytes[..needed].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+                bytes[..needed].as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect()
             };
             Ok(fit_texture(w, h, rgba))
         },

@@ -86,6 +86,7 @@ impl DrawList {
         self.rect_clipped(x, y, w, h, color, radius, self.clip);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn rect_clipped(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color, radius: f32, clip: Clip) {
         if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 {
             return;

@@ -147,14 +147,14 @@ impl App {
 
     /// Alt+1..8 switch to that tab and Alt+9 to the last one. Returns true when it switched.
     fn alt_digit_shortcut(&mut self, key: &Key) -> bool {
-        if let Key::Character(c) = key {
-            if let Some(d) = c.chars().next().and_then(|c| c.to_digit(10)) {
-                let index = if d == 9 { self.tabs.len().saturating_sub(1) } else { (d as usize).wrapping_sub(1) };
-                // Leave Alt+digit to the program unless there is a tab to switch to.
-                if (1..=9).contains(&d) && self.tabs.len() > 1 && index < self.tabs.len() {
-                    self.activate_tab(index);
-                    return true;
-                }
+        if let Key::Character(c) = key
+            && let Some(d) = c.chars().next().and_then(|c| c.to_digit(10))
+        {
+            let index = if d == 9 { self.tabs.len().saturating_sub(1) } else { (d as usize).wrapping_sub(1) };
+            // Leave Alt+digit to the program unless there is a tab to switch to.
+            if (1..=9).contains(&d) && self.tabs.len() > 1 && index < self.tabs.len() {
+                self.activate_tab(index);
+                return true;
             }
         }
         false

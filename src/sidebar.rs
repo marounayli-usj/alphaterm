@@ -59,16 +59,16 @@ impl Sidebar {
         let watched = dir.clone();
         let proxy = proxy.clone();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(event) = res {
-                if !matches!(event.kind, notify::EventKind::Access(_)) {
-                    let _ = proxy.send_event(UserEvent::DirChanged(watched.clone()));
-                }
+            if let Ok(event) = res
+                && !matches!(event.kind, notify::EventKind::Access(_))
+            {
+                let _ = proxy.send_event(UserEvent::DirChanged(watched.clone()));
             }
         });
-        if let Ok(mut watcher) = watcher {
-            if watcher.watch(&dir, RecursiveMode::NonRecursive).is_ok() {
-                self.watcher = Some(watcher);
-            }
+        if let Ok(mut watcher) = watcher
+            && watcher.watch(&dir, RecursiveMode::NonRecursive).is_ok()
+        {
+            self.watcher = Some(watcher);
         }
         self.dir = Some(dir);
         self.reload();

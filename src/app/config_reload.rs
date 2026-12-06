@@ -58,11 +58,11 @@ impl App {
         let old = std::mem::replace(&mut self.config, config);
         if font_changed {
             let scale = self.scale;
-            if let Ok(fonts) = Fonts::new(&self.config.font.family, self.config.font.size, self.config.font.ui_size, scale) {
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.fonts = fonts;
-                    renderer.clear_glyph_cache();
-                }
+            if let Ok(fonts) = Fonts::new(&self.config.font.family, self.config.font.size, self.config.font.ui_size, scale)
+                && let Some(renderer) = &mut self.renderer
+            {
+                renderer.fonts = fonts;
+                renderer.clear_glyph_cache();
             }
             self.font_size = self.config.font.size;
         }

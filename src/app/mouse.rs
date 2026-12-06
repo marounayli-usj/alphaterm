@@ -137,19 +137,19 @@ impl App {
             Some(Drag::Selection(id)) => {
                 let id = *id;
                 let rect = self.pane_rect(id);
-                if let Some((point, side, _, _)) = self.point_in_pane(id, x, y) {
-                    if let Some(pane) = self.panes.get(&id) {
-                        let mut st = pane.state.lock();
-                        if let Some(rect) = rect {
-                            if y < rect.y {
-                                st.term.scroll_display(Scroll::Delta(1));
-                            } else if y > rect.bottom() {
-                                st.term.scroll_display(Scroll::Delta(-1));
-                            }
+                if let Some((point, side, _, _)) = self.point_in_pane(id, x, y)
+                    && let Some(pane) = self.panes.get(&id)
+                {
+                    let mut st = pane.state.lock();
+                    if let Some(rect) = rect {
+                        if y < rect.y {
+                            st.term.scroll_display(Scroll::Delta(1));
+                        } else if y > rect.bottom() {
+                            st.term.scroll_display(Scroll::Delta(-1));
                         }
-                        if let Some(sel) = st.term.selection.as_mut() {
-                            sel.update(point, side);
-                        }
+                    }
+                    if let Some(sel) = st.term.selection.as_mut() {
+                        sel.update(point, side);
                     }
                 }
                 self.request_redraw();
@@ -171,10 +171,11 @@ impl App {
             },
             Some(Drag::Entry(drag)) => {
                 let (ox, oy) = drag.origin;
-                if !drag.moving && ((x - ox).powi(2) + (y - oy).powi(2)).sqrt() > 6.0 * self.scale {
-                    if let Some(Drag::Entry(drag)) = &mut self.mouse.drag {
-                        drag.moving = true;
-                    }
+                if !drag.moving
+                    && ((x - ox).powi(2) + (y - oy).powi(2)).sqrt() > 6.0 * self.scale
+                    && let Some(Drag::Entry(drag)) = &mut self.mouse.drag
+                {
+                    drag.moving = true;
                 }
                 let icon = match self.pane_at(x, y).and(self.entry_drop_action()) {
                     Some(DropAction::NotText) | None => CursorIcon::NotAllowed,
@@ -393,13 +394,12 @@ impl App {
 
         match button {
             WinitButton::Left => {
-                if self.modifiers.control_key() {
-                    if let Some((pid, link)) = self.hover_link.clone() {
-                        if pid == id {
-                            self.open_link(&link);
-                            return;
-                        }
-                    }
+                if self.modifiers.control_key()
+                    && let Some((pid, link)) = self.hover_link.clone()
+                    && pid == id
+                {
+                    self.open_link(&link);
+                    return;
                 }
                 if mouse_mode {
                     self.report_mouse(id, Some(MouseButton::Left), true, false, x, y);
