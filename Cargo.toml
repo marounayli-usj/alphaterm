@@ -1,6 +1,6 @@
 [package]
 name = "alphaterm"
-version = "0.1.0"
+version = "0.1.5"
 edition = "2024"
 description = "A GPU-rendered terminal with tabs, splits, a folder panel and command blocks"
 license = "MIT OR Apache-2.0"
