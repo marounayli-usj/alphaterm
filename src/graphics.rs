@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
@@ -409,6 +410,21 @@ const MAX_SIDE: u32 = 16_384;
 /// Images are downscaled to fit within this, which every GPU we target can hold as a texture.
 const MAX_TEXTURE_SIDE: u32 = 8192;
 
+/// The file to delete after reading a `t=t` (temporary file) image, if any. As in kitty, only a
+/// file whose name contains `tty-graphics-protocol`, directly inside a temporary folder, may be
+/// deleted. The folder is resolved first, so `..` and symlinked folders cannot point the deletion
+/// elsewhere (`/tmp/tty-graphics-protocol/../../home/me/notes` is refused). A symlinked file is
+/// unlinked, never its target.
+fn deletable_temp_file(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    if !name.to_string_lossy().contains("tty-graphics-protocol") {
+        return None;
+    }
+    let parent = path.parent()?.canonicalize().ok()?;
+    let temp_dirs = [PathBuf::from("/tmp"), PathBuf::from("/dev/shm"), std::env::temp_dir()];
+    temp_dirs.iter().filter_map(|d| d.canonicalize().ok()).any(|d| d == parent).then(|| parent.join(name))
+}
+
 /// Read an image the program pointed us at with `t=f` or `t=t`.
 fn read_image_file(path: &str) -> Result<Vec<u8>, String> {
     if !std::path::Path::new(path).is_absolute() || ["/dev/", "/proc/", "/sys/"].iter().any(|p| path.starts_with(p)) {
@@ -433,9 +449,10 @@ fn decode_kitty(cmd: &KittyCommand, data: &[u8]) -> Result<Decoded, String> {
         b'f' | b't' => {
             let path = String::from_utf8(decoded).map_err(|_| "EINVAL:bad path".to_string())?;
             let bytes = read_image_file(&path)?;
-            if cmd.medium == b't' && (path.starts_with("/tmp/") || path.starts_with("/dev/shm/")) && path.contains("tty-graphics-protocol")
+            if cmd.medium == b't'
+                && let Some(temp_file) = deletable_temp_file(Path::new(&path))
             {
-                let _ = std::fs::remove_file(&path);
+                let _ = std::fs::remove_file(temp_file);
             }
             bytes
         },
@@ -506,6 +523,26 @@ fn fit_texture(w: u32, h: u32, rgba: Vec<u8>) -> Decoded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deletes_only_marked_files_directly_in_a_temp_folder() {
+        let tmp = std::env::temp_dir();
+        let marked = tmp.join(format!("alphaterm-{}-tty-graphics-protocol.png", std::process::id()));
+        assert_eq!(deletable_temp_file(&marked), Some(tmp.canonicalize().unwrap().join(marked.file_name().unwrap())));
+
+        // Unmarked files, and `..` that walks out of the temp folder, are refused.
+        assert_eq!(deletable_temp_file(&tmp.join("notes.txt")), None);
+        assert_eq!(deletable_temp_file(Path::new("/tmp/tty-graphics-protocol/../../home/me/notes")), None);
+
+        // A marked file in a subfolder (here reached through `..` from the temp folder) is refused.
+        let sub = tmp.join(format!("alphaterm-test-{}", std::process::id()));
+        std::fs::create_dir_all(&sub).unwrap();
+        let nested = sub.join("tty-graphics-protocol.png");
+        assert_eq!(deletable_temp_file(&nested), None);
+        let sneaky = tmp.join("..").join(tmp.file_name().unwrap()).join(sub.file_name().unwrap()).join("tty-graphics-protocol.png");
+        assert_eq!(deletable_temp_file(&sneaky), None);
+        std::fs::remove_dir(&sub).unwrap();
+    }
 
     #[test]
     fn parses_kitty_control() {
