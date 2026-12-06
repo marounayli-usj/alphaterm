@@ -259,7 +259,9 @@ impl App {
                 }
             },
             Some(Drag::Report(id, b)) => self.report_mouse(id, Some(b), false, false, x, y),
-            Some(Drag::Slider(_)) => self.save_appearance(),
+            Some(Drag::Slider(_)) => {
+                self.save_appearance();
+            },
             Some(Drag::Entry(drag)) => {
                 self.request_redraw();
                 if !drag.moving {

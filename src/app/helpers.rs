@@ -98,7 +98,7 @@ pub(super) fn shell_command(cfg: &Config) -> (String, Vec<String>) {
         }
         let mut words = crate::pane::split_command(program);
         if !words.is_empty() {
-            let first = words.remove(0);
+            let first = user_program(&words.remove(0));
             return (first, words);
         }
     }
@@ -111,6 +111,20 @@ pub(super) fn shell_command(cfg: &Config) -> (String, Vec<String>) {
     (shell, Vec::new())
 }
 
+/// A command name that is not on `PATH` but is in the user's own program folder (`~/.local/bin`)
+/// becomes its full path there. Shells add that folder in their startup files, which a
+/// terminal started from the desktop has not read.
+fn user_program(program: &str) -> String {
+    if program.contains(['/', '\\']) || which(program) {
+        return program.to_string();
+    }
+    let local = dirs::home_dir().map(|home| home.join(".local/bin").join(program));
+    match local {
+        Some(path) if path.is_file() => path.to_string_lossy().into_owned(),
+        _ => program.to_string(),
+    }
+}
+
 /// Per-user scratch directory, shared with the shell integrations (which use the same paths).
 pub(super) fn runtime_dir() -> PathBuf {
     if cfg!(windows) {
@@ -119,19 +133,17 @@ pub(super) fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp")).join("alphaterm")
 }
 
-/// A file counts as text when its start has no NUL bytes and is valid UTF-8.
+/// A file counts as text when its first 8 KiB have no NUL bytes and no control characters
+/// other than the ones text uses (tab, line breaks, form feed, backspace, escape). The
+/// encoding does not matter, so files in Latin-1 or Windows-1252 are text too.
 pub(super) fn is_text_file(path: &Path) -> bool {
     use std::io::Read;
     let Ok(file) = std::fs::File::open(path) else { return false };
     let mut buf = Vec::with_capacity(8192);
-    if file.take(8192).read_to_end(&mut buf).is_err() || buf.contains(&0) {
+    if file.take(8192).read_to_end(&mut buf).is_err() {
         return false;
     }
-    match std::str::from_utf8(&buf) {
-        Ok(_) => true,
-        // A multi-byte character cut off at the 8 KiB boundary is fine.
-        Err(e) => e.error_len().is_none(),
-    }
+    buf.iter().all(|&b| b >= 0x20 || matches!(b, 0x08..=0x0d | 0x1b))
 }
 
 /// What the user has typed after the waiting prompt.
@@ -181,7 +193,11 @@ mod tests {
         assert!(is_text_file(&text));
         assert!(is_text_file(&empty));
         assert!(!is_text_file(&binary));
-        assert!(!is_text_file(&latin1));
+        // Not UTF-8, but still text an editor can open.
+        assert!(is_text_file(&latin1));
+        let controls = dir.join("controls.dat");
+        std::fs::write(&controls, [b'a', 0x01, b'b', 0x1f, b'\n']).unwrap();
+        assert!(!is_text_file(&controls));
         assert!(!is_text_file(&dir.join("missing")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -201,6 +217,12 @@ mod tests {
         cfg.shell.program = Some(file.to_string_lossy().into_owned());
         assert_eq!(shell_command(&cfg), (file.to_string_lossy().into_owned(), Vec::new()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn user_programs_keep_paths_and_unknown_names() {
+        assert_eq!(user_program("/opt/tools/my shell"), "/opt/tools/my shell");
+        assert_eq!(user_program("alphaterm-no-such-program"), "alphaterm-no-such-program");
     }
 
     #[test]

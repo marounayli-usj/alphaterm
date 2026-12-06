@@ -100,8 +100,12 @@ impl App {
     /// Save the current look as a new profile and switch to it.
     pub(super) fn new_profile(&mut self) {
         let name = config::new_profile_name(&self.config.profile_names);
-        self.config.profile = name.clone();
-        self.save_appearance();
+        let previous = std::mem::replace(&mut self.config.profile, name.clone());
+        // Without its section in the file there is no profile to switch to.
+        if !self.save_appearance() {
+            self.config.profile = previous;
+            return;
+        }
         self.switch_profile(name.clone());
         if self.config.profile == name {
             self.show_toast(format!("Created \u{201c}{name}\u{201d}. Rename it in config.toml (Ctrl+Shift+F2)"));

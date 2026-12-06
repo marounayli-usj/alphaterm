@@ -698,7 +698,7 @@ fn section<'a>(doc: &'a mut toml_edit::DocumentMut, profile: &str) -> Result<&'a
             Item::Table(t)
         })
         .as_table_like_mut()
-        .ok_or("`profiles` in config.toml is not a table")?;
+        .ok_or("`profiles` is a list in config.toml")?;
     sub_table(profiles, profile)
 }
 
@@ -910,6 +910,13 @@ pub fn monospace_families(current: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_are_not_saved_over_a_list() {
+        let cfg = Config { profile: "Work".into(), ..Config::default() };
+        let err = appearance_doc("[[profiles]]\nname = \"Default\"\n", &cfg).unwrap_err();
+        assert!(err.contains("`profiles` is a list"), "{err}");
+    }
 
     #[test]
     fn presets_parse_and_match() {

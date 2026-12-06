@@ -43,41 +43,57 @@ impl App {
         let size = grid_size(estimate, pad, term.width, term.height);
         let id = self.next_id;
         self.next_id += 1;
-        let (shell, args) = shell_command(&cfg);
-        let opts = SpawnOptions {
-            shell: &shell,
-            args: &args,
-            integration: match ShellKind::of(&shell) {
-                _ if !cfg.shell.integration => None,
-                ShellKind::Bash => self.integration.0.as_deref(),
-                ShellKind::PowerShell => self.integration.1.as_deref(),
-                ShellKind::Other => None,
-            },
-            cwd: cwd.as_deref(),
-            scrollback: cfg.scrollback,
-            cursor_shape: cursor_shape(&cfg),
-            cursor_blink: cfg.cursor.blink,
-            theme,
-        };
-        match Pane::spawn(id, &opts, size, self.proxy.clone()) {
-            Ok(mut pane) => {
-                pane.profile = profile;
-                pane.theme = own.map(|(_, theme)| theme);
-                pane.font = font;
-                {
-                    let mut st = pane.state.lock();
-                    st.images.cell_width = term.width;
-                    st.images.cell_height = term.height;
-                }
-                self.panes.insert(id, pane);
-                Some(id)
-            },
-            Err(err) => {
-                log::error!("{err}");
-                self.show_toast(err);
-                None
-            },
+        // The configured shell first, then the default one: a shell setting that cannot start
+        // must not leave the window without a pane, which would close it.
+        let configured = shell_command(&cfg);
+        let mut without_program = cfg.clone();
+        without_program.shell.program = None;
+        let default = shell_command(&without_program);
+        let mut attempts = vec![configured];
+        if attempts[0] != default {
+            attempts.push(default);
         }
+        let mut failure: Option<String> = None;
+        for (shell, args) in &attempts {
+            let opts = SpawnOptions {
+                shell,
+                args,
+                integration: match ShellKind::of(shell) {
+                    _ if !cfg.shell.integration => None,
+                    ShellKind::Bash => self.integration.0.as_deref(),
+                    ShellKind::PowerShell => self.integration.1.as_deref(),
+                    ShellKind::Other => None,
+                },
+                cwd: cwd.as_deref(),
+                scrollback: cfg.scrollback,
+                cursor_shape: cursor_shape(&cfg),
+                cursor_blink: cfg.cursor.blink,
+                theme: theme.clone(),
+            };
+            match Pane::spawn(id, &opts, size, self.proxy.clone()) {
+                Ok(mut pane) => {
+                    pane.profile = profile;
+                    pane.theme = own.map(|(_, theme)| theme);
+                    pane.font = font;
+                    {
+                        let mut st = pane.state.lock();
+                        st.images.cell_width = term.width;
+                        st.images.cell_height = term.height;
+                    }
+                    self.panes.insert(id, pane);
+                    if failure.is_some() {
+                        self.show_toast(format!("Could not start \u{201c}{}\u{201d}, using {shell}", attempts[0].0));
+                    }
+                    return Some(id);
+                },
+                Err(err) => {
+                    log::error!("{err}");
+                    failure.get_or_insert(err);
+                },
+            }
+        }
+        self.show_toast(failure?);
+        None
     }
 
     /// Open a tab in the script's folder and run it there. The shell stays open afterwards so

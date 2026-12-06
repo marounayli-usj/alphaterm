@@ -133,10 +133,16 @@ impl App {
         self.request_redraw();
     }
 
-    pub(super) fn save_appearance(&mut self) {
+    /// Write the current look to the config file. Shows a toast and returns false when that
+    /// fails.
+    pub(super) fn save_appearance(&mut self) -> bool {
         self.config_watch.ignore_own_save();
-        if let Err(err) = config::save_appearance(&self.config) {
-            self.show_toast(format!("Could not save settings: {err}"));
+        match config::save_appearance(&self.config) {
+            Ok(()) => true,
+            Err(err) => {
+                self.show_toast(format!("Could not save settings: {err}"));
+                false
+            },
         }
     }
 
