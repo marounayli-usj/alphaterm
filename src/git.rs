@@ -58,7 +58,10 @@ impl GitWorker {
 }
 
 fn status(dir: &PathBuf) -> Option<GitInfo> {
+    // A repository's own config can name programs for `git status` to run (core.fsmonitor), and
+    // the status bar runs it in whatever folder the shell visits, so turn that off.
     let output = Command::new("git")
+        .args(["-c", "core.fsmonitor=false"])
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(dir)
