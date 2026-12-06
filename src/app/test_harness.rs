@@ -1,4 +1,5 @@
-//! Automated test runs driven by environment variables:
+//! Automated test runs driven by environment variables, read only in builds with the
+//! `test-harness` feature (`cargo run --features test-harness`), since they type into the shell:
 //!
 //! - ALPHATERM_TEST_SCRIPT: steps separated by " ;; ", run one by one (see `run_test_step`).
 //! - ALPHATERM_TEST_INPUT: text to type, run after the script's steps.
@@ -28,6 +29,9 @@ pub(super) struct TestHarness {
 impl TestHarness {
     /// Read the environment. The first step runs 1.2 s after `now`.
     pub(super) fn from_env(now: Instant) -> TestHarness {
+        if !cfg!(feature = "test-harness") {
+            return TestHarness { steps: VecDeque::new(), next_step: now, screenshot: None };
+        }
         let mut steps: VecDeque<String> =
             std::env::var("ALPHATERM_TEST_SCRIPT").map(|s| s.split(" ;; ").map(str::to_string).collect()).unwrap_or_default();
         if let Ok(text) = std::env::var("ALPHATERM_TEST_INPUT") {

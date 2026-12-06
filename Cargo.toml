@@ -6,6 +6,10 @@ description = "A GPU-rendered terminal with tabs, splits, a folder panel and com
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/marounayli-usj/alphaterm"
 
+[features]
+# Read ALPHATERM_TEST_SCRIPT, ALPHATERM_TEST_INPUT and ALPHATERM_SCREENSHOT (see src/app/test_harness.rs).
+test-harness = []
+
 [dependencies]
 ab_glyph = "0.2.32"
 alacritty_terminal = "0.26"
