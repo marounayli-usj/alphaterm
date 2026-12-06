@@ -9,8 +9,8 @@ use alacritty_terminal::term::{ClipboardType, TermMode};
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
 use winit::window::{CursorIcon, ResizeDirection, Window};
 
-use super::types::{Drag, DropAction, Hit};
 use super::App;
+use super::types::{Drag, DropAction, Hit};
 use crate::blocks;
 use crate::input::{self, MouseButton};
 use crate::layout::{Axis, Divider, Rect};
@@ -197,10 +197,7 @@ impl App {
             None => {
                 // Motion reporting (mode 1003) without buttons.
                 if let Some((id, _)) = self.pane_at(x, y) {
-                    let report = self
-                        .panes
-                        .get(&id)
-                        .is_some_and(|p| p.state.lock().term.mode().contains(TermMode::MOUSE_MOTION));
+                    let report = self.panes.get(&id).is_some_and(|p| p.state.lock().term.mode().contains(TermMode::MOUSE_MOTION));
                     if report && !self.modifiers.shift_key() {
                         self.report_mouse(id, None, false, true, x, y);
                     }
@@ -215,9 +212,7 @@ impl App {
         let Some(pane) = self.panes.get(&id) else { return };
         let mode = *pane.state.lock().term.mode();
         if motion {
-            if !mode.intersects(TermMode::MOUSE_MOTION | TermMode::MOUSE_DRAG)
-                || self.mouse.last_motion == Some((id, col, row))
-            {
+            if !mode.intersects(TermMode::MOUSE_MOTION | TermMode::MOUSE_DRAG) || self.mouse.last_motion == Some((id, col, row)) {
                 return;
             }
             self.mouse.last_motion = Some((id, col, row));
@@ -354,9 +349,7 @@ impl App {
     fn count_clicks(&mut self, x: f32, y: f32) -> u8 {
         let now = Instant::now();
         let count = match self.mouse.last_click {
-            Some((t, p, n)) if now - t < Duration::from_millis(400) && (p.0 - x).abs() < 5.0 && (p.1 - y).abs() < 5.0 => {
-                n % 3 + 1
-            },
+            Some((t, p, n)) if now - t < Duration::from_millis(400) && (p.0 - x).abs() < 5.0 && (p.1 - y).abs() < 5.0 => n % 3 + 1,
             _ => 1,
         };
         self.mouse.last_click = Some((now, (x, y), count));

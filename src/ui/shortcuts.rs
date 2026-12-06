@@ -7,7 +7,7 @@ use crate::config::with_alpha;
 use crate::draw::{Clip, DrawList, LAYER_CONTENT, LAYER_MODAL};
 use crate::font::{CellMetrics, FontSize, FontStyle};
 use crate::layout::Rect;
-use crate::shortcuts::{Section, SECTIONS};
+use crate::shortcuts::{SECTIONS, Section};
 
 /// Sizes of the panel's parts.
 struct Sizes {
@@ -42,7 +42,13 @@ impl Sizes {
 
     /// Width of a panel showing these columns.
     fn panel_width(&self, cols: &[&[Section]], ui: &CellMetrics) -> f32 {
-        let inner: f32 = cols.iter().map(|c| { let (k, d, _) = self.measure(c, ui); k + self.key_gap + d }).sum();
+        let inner: f32 = cols
+            .iter()
+            .map(|c| {
+                let (k, d, _) = self.measure(c, ui);
+                k + self.key_gap + d
+            })
+            .sum();
         2.0 * self.pad + inner + self.col_gap * (cols.len() as f32 - 1.0)
     }
 }

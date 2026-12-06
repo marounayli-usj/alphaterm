@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
@@ -101,14 +101,7 @@ pub fn image_cell(cell: &Cell) -> Option<(u64, u32, u32)> {
 }
 
 /// Reserve cells for an image at the cursor and tag them.
-fn place(
-    st: &mut PaneState,
-    processor: &mut Processor,
-    image: u64,
-    cols: Option<u32>,
-    rows: Option<u32>,
-    move_cursor: bool,
-) {
+fn place(st: &mut PaneState, processor: &mut Processor, image: u64, cols: Option<u32>, rows: Option<u32>, move_cursor: bool) {
     let Some(data) = st.images.data.get(&image).cloned() else { return };
     let (cw, ch) = (st.images.cell_width, st.images.cell_height);
     let (iw, ih) = (data.width.max(1) as f32, data.height.max(1) as f32);
@@ -440,8 +433,7 @@ fn decode_kitty(cmd: &KittyCommand, data: &[u8]) -> Result<Decoded, String> {
         b'f' | b't' => {
             let path = String::from_utf8(decoded).map_err(|_| "EINVAL:bad path".to_string())?;
             let bytes = read_image_file(&path)?;
-            if cmd.medium == b't' && (path.starts_with("/tmp/") || path.starts_with("/dev/shm/"))
-                && path.contains("tty-graphics-protocol")
+            if cmd.medium == b't' && (path.starts_with("/tmp/") || path.starts_with("/dev/shm/")) && path.contains("tty-graphics-protocol")
             {
                 let _ = std::fs::remove_file(&path);
             }

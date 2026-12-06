@@ -25,7 +25,7 @@ use winit::window::Window;
 
 use crate::blocks;
 use crate::config::{Config, Theme};
-use crate::font::{FontSize, Fonts, DEFAULT_FONT};
+use crate::font::{DEFAULT_FONT, FontSize, Fonts};
 use crate::layout::{Rect, Tab};
 use crate::links::Link;
 use crate::pane::{Pane, PaneId, UserEvent};
@@ -37,7 +37,7 @@ pub use helpers::grid_size;
 use helpers::{shell_command, write_integration_files};
 pub use state::{GitStatus, ProfileMenu, SettingsPanel, ShortcutsPanel};
 use test_harness::TestHarness;
-pub use types::{DropAction, Field, FrameLayout, Hit, HitRegion, Mouse, Slider, Toast, CURSOR_SHAPES};
+pub use types::{CURSOR_SHAPES, DropAction, Field, FrameLayout, Hit, HitRegion, Mouse, Slider, Toast};
 
 pub struct App {
     pub config: Config,
@@ -198,10 +198,7 @@ impl App {
         let body = Rect::new(0.0, tabbar_h, w, (h - tabbar_h - status_h).max(1.0));
         let (sidebar, content) = if self.sidebar.visible && w > 500.0 * s {
             let sw = (self.sidebar.width * s).round().clamp(140.0 * s, w * 0.5);
-            (
-                Some(Rect::new(w - sw, body.y, sw, body.h)),
-                Rect::new(0.0, body.y, w - sw, body.h),
-            )
+            (Some(Rect::new(w - sw, body.y, sw, body.h)), Rect::new(0.0, body.y, w - sw, body.h))
         } else {
             (None, body)
         };

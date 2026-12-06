@@ -1,10 +1,7 @@
 //! Font loading and glyph rasterization (FreeType + fontconfig through crossfont).
 
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
-use crossfont::{
-    BitmapBuffer, Error as FontError, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size,
-    Slant, Style, Weight,
-};
+use crossfont::{BitmapBuffer, Error as FontError, FontDesc, FontKey, GlyphKey, Rasterize, Rasterizer, Size, Slant, Style, Weight};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FontStyle {

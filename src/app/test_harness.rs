@@ -13,8 +13,8 @@ use alacritty_terminal::term::ClipboardType;
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
 use winit::keyboard::ModifiersState;
 
-use super::types::Field;
 use super::App;
+use super::types::Field;
 use crate::blocks;
 use crate::layout::Axis;
 
@@ -28,9 +28,8 @@ pub(super) struct TestHarness {
 impl TestHarness {
     /// Read the environment. The first step runs 1.2 s after `now`.
     pub(super) fn from_env(now: Instant) -> TestHarness {
-        let mut steps: VecDeque<String> = std::env::var("ALPHATERM_TEST_SCRIPT")
-            .map(|s| s.split(" ;; ").map(str::to_string).collect())
-            .unwrap_or_default();
+        let mut steps: VecDeque<String> =
+            std::env::var("ALPHATERM_TEST_SCRIPT").map(|s| s.split(" ;; ").map(str::to_string).collect()).unwrap_or_default();
         if let Ok(text) = std::env::var("ALPHATERM_TEST_INPUT") {
             steps.push_back(format!("type {text}"));
         }

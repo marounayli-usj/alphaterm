@@ -42,9 +42,7 @@ pub(super) fn clear_line(kind: ShellKind) -> &'static str {
 fn find_program(program: &str) -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     let extensions: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat"] } else { &[""] };
-    std::env::split_paths(&paths).find_map(|dir| {
-        extensions.iter().map(|ext| dir.join(format!("{program}{ext}"))).find(|p| p.is_file())
-    })
+    std::env::split_paths(&paths).find_map(|dir| extensions.iter().map(|ext| dir.join(format!("{program}{ext}"))).find(|p| p.is_file()))
 }
 
 pub(super) fn which(program: &str) -> bool {
@@ -58,9 +56,8 @@ pub(super) fn spawn_detached(program: &str, args: &[&std::ffi::OsStr]) {
     {
         use std::os::windows::process::CommandExt;
         // Batch wrappers such as VS Code's `code.cmd` only run through cmd.
-        let script = find_program(program).filter(|p| {
-            p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
-        });
+        let script =
+            find_program(program).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")));
         if let Some(script) = script {
             command = std::process::Command::new("cmd");
             command.arg("/C").arg(script);

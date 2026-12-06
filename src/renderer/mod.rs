@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use winit::window::Window;
 
 use crate::draw::{DrawList, GlyphCmd};
-use crate::font::{Fonts, FontSize, FontStyle};
+use crate::font::{FontSize, FontStyle, Fonts};
 
 const ATLAS_SIZE: u32 = 2048;
 
@@ -184,9 +184,8 @@ impl Renderer {
         device.on_uncaptured_error(Arc::new(|err| log::error!("GPU error: {err}")));
 
         let size = window.inner_size();
-        let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .ok_or("surface is not supported by the adapter")?;
+        let mut config =
+            surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).ok_or("surface is not supported by the adapter")?;
         let caps = surface.get_capabilities(&adapter);
         // Blend in gamma space like most terminals, with a full 8-bit alpha channel
         // (10-bit formats only have 2 bits of alpha).
@@ -227,11 +226,7 @@ impl Renderer {
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             }],
         });
@@ -447,12 +442,7 @@ impl Renderer {
             view_formats: &[],
         });
         self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             rgba,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
             size,
@@ -492,11 +482,7 @@ impl Renderer {
                 aspect: wgpu::TextureAspect::All,
             },
             &raster.pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(raster.width * 4),
-                rows_per_image: Some(raster.height),
-            },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(raster.width * 4), rows_per_image: Some(raster.height) },
             wgpu::Extent3d { width: raster.width, height: raster.height, depth_or_array_layers: 1 },
         );
         let s = ATLAS_SIZE as f32;
@@ -526,13 +512,7 @@ impl Renderer {
                 rect = [g.x, g.y - m.baseline, entry.width * scale, entry.height * scale];
             }
         }
-        Some(Some(QuadInstance {
-            rect,
-            uv: entry.uv,
-            color: g.color,
-            clip: g.clip,
-            kind: if entry.colored { 1 } else { 0 },
-        }))
+        Some(Some(QuadInstance { rect, uv: entry.uv, color: g.color, clip: g.clip, kind: if entry.colored { 1 } else { 0 } }))
     }
 
     /// Render a frame to the window surface.
@@ -601,10 +581,7 @@ impl Renderer {
                     view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -649,12 +626,7 @@ impl Renderer {
         let mut batches = Vec::new();
         for layer in &list.layers {
             let start = rects.len() as u32;
-            rects.extend(layer.rects.iter().map(|r| RectInstance {
-                rect: r.rect,
-                color: r.color,
-                clip: r.clip,
-                radius: r.radius,
-            }));
+            rects.extend(layer.rects.iter().map(|r| RectInstance { rect: r.rect, color: r.color, clip: r.clip, radius: r.radius }));
             if rects.len() as u32 > start {
                 batches.push(Batch::Rects(start..rects.len() as u32));
             }
@@ -663,13 +635,7 @@ impl Renderer {
                 let Some(gpu) = self.images.get_mut(&image.id) else { continue };
                 gpu.last_used = self.frame;
                 let start = quads.len() as u32;
-                quads.push(QuadInstance {
-                    rect: image.rect,
-                    uv: image.uv,
-                    color: [1.0; 4],
-                    clip: image.clip,
-                    kind: 2,
-                });
+                quads.push(QuadInstance { rect: image.rect, uv: image.uv, color: [1.0; 4], clip: image.clip, kind: 2 });
                 batches.push(Batch::Quads(start..start + 1, Some(image.id)));
             }
 
@@ -711,19 +677,10 @@ impl Renderer {
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(bytes_per_row),
-                    rows_per_image: Some(height),
-                },
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(height) },
             },
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );

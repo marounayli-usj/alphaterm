@@ -2,7 +2,7 @@
 
 use crate::app::{App, DropAction};
 use crate::config::with_alpha;
-use crate::draw::{DrawList, GlyphCmd, NO_CLIP, LAYER_CONTENT, LAYER_DECOR, LAYER_MODAL, LAYER_OVERLAY};
+use crate::draw::{DrawList, GlyphCmd, LAYER_CONTENT, LAYER_DECOR, LAYER_MODAL, LAYER_OVERLAY, NO_CLIP};
 use crate::font::{FontSize, FontStyle};
 use crate::layout::Rect;
 use crate::sidebar;
@@ -16,9 +16,7 @@ impl App {
         }
         // Accent the edges of the focused pane when there are splits.
         if self.frame.panes.len() > 1 {
-            if let Some(rect) = self.focused_pane_id().and_then(|id| {
-                self.frame.panes.iter().find(|(p, _)| *p == id).map(|(_, r)| *r)
-            }) {
+            if let Some(rect) = self.focused_pane_id().and_then(|id| self.frame.panes.iter().find(|(p, _)| *p == id).map(|(_, r)| *r)) {
                 let c = with_alpha(theme.accent, 0.7);
                 let content = self.frame.content;
                 if rect.x > content.x {
@@ -85,7 +83,15 @@ impl App {
         let x = (mx + 14.0 * s).round();
         let y = (my + 12.0 * s).round();
         p.list.rounded(x, y, w, h, 7.0 * s, with_alpha(theme.chrome_background, 0.96));
-        p.list.glyph(GlyphCmd { x: x + 12.0 * s, y: y + 6.0 * s + ui.baseline, c: icon, style: FontStyle::Regular, size: FontSize::Ui, color: icon_color, clip: NO_CLIP });
+        p.list.glyph(GlyphCmd {
+            x: x + 12.0 * s,
+            y: y + 6.0 * s + ui.baseline,
+            c: icon,
+            style: FontStyle::Regular,
+            size: FontSize::Ui,
+            color: icon_color,
+            clip: NO_CLIP,
+        });
         let name_x = x + 12.0 * s + 2.0 * ui.width + 8.0 * s;
         p.text(name_x, y + 6.0 * s, &drag.entry.name, theme.foreground, x + w - name_x - 10.0 * s);
         p.list.set_layer(LAYER_CONTENT);

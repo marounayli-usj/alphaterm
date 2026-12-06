@@ -20,8 +20,14 @@ pub enum Hit {
     SidebarHandle,
     /// Open the panel's folder in the file manager.
     SidebarOpenDir,
-    BlockCopy { pane: PaneId, block: u32 },
-    BlockToggle { pane: PaneId, block: u32 },
+    BlockCopy {
+        pane: PaneId,
+        block: u32,
+    },
+    BlockToggle {
+        pane: PaneId,
+        block: u32,
+    },
     ShortcutsToggle,
     ShortcutsClose,
     SettingsToggle,

@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use winit::event_loop::EventLoopProxy;
 
-use super::helpers::{cursor_shape, spawn_detached, write_integration_files};
 use super::App;
+use super::helpers::{cursor_shape, spawn_detached, write_integration_files};
 use crate::config::{self, Config, Theme};
 use crate::font::Fonts;
 use crate::pane::UserEvent;
@@ -128,9 +128,7 @@ impl App {
         for pane in self.panes.values_mut() {
             let own = pane.profile.as_deref().filter(|n| *n != self.config.profile).and_then(|n| self.pinned.get(n));
             let (theme, term_config) = match own {
-                Some((cfg, theme)) => {
-                    (Some(theme.clone()), crate::pane::term_config(cfg.scrollback, cursor_shape(cfg), cfg.cursor.blink))
-                },
+                Some((cfg, theme)) => (Some(theme.clone()), crate::pane::term_config(cfg.scrollback, cursor_shape(cfg), cfg.cursor.blink)),
                 None => (None, base.clone()),
             };
             {

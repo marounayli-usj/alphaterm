@@ -9,9 +9,9 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+use super::App;
 use super::helpers::which;
 use super::types::{Field, Slider, TextEdit};
-use super::App;
 use crate::config::{self, Config, Theme};
 use crate::font::Fonts;
 

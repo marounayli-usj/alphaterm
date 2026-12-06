@@ -10,13 +10,13 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor};
 
+use super::BLINK_MS;
 use super::boxdraw::builtin_glyph;
 use super::color::{dim, resolve, rgb_color};
 use super::text::{draw_text, format_duration, text_width};
-use super::BLINK_MS;
 use crate::app::{App, Hit};
 use crate::blocks::{self, Block, BlockSpan, BlockState, RowSource};
-use crate::config::{with_alpha, Color, Theme};
+use crate::config::{Color, Theme, with_alpha};
 use crate::draw::{Clip, DrawList, GlyphCmd, ImageCmd, LAYER_CONTENT, LAYER_DECOR, LAYER_OVERLAY};
 use crate::font::{CellMetrics, FontSize, FontStyle};
 use crate::graphics::{self, ImageData};
@@ -118,7 +118,8 @@ impl App {
             // The row under the mouse, unless a panel covers the pane.
             let (mx, my) = self.mouse.pos;
             let mouse_row = ((my - origin_y) / ch).floor();
-            let mouse_in_pane = self.mouse.inside && !self.shortcuts.open && !self.settings.open && rect.contains(mx, my) && mouse_row >= 0.0;
+            let mouse_in_pane =
+                self.mouse.inside && !self.shortcuts.open && !self.settings.open && rect.contains(mx, my) && mouse_row >= 0.0;
             v.draw_blocks(list, mouse_in_pane.then_some(mouse_row as usize), &mut hits);
         }
         v.draw_scroll_indicator(list);
@@ -141,11 +142,7 @@ impl App {
             || (limit > 0.0 && idle.as_secs_f32() >= limit)
             || (idle.as_millis() / BLINK_MS as u128) % 2 == 0;
         let has_focus = focused && self.window_focused;
-        let shape = if !has_focus && cursor.shape != CursorShape::Hidden {
-            CursorShape::HollowBlock
-        } else {
-            cursor.shape
-        };
+        let shape = if !has_focus && cursor.shape != CursorShape::Hidden { CursorShape::HollowBlock } else { cursor.shape };
         let show = shape != CursorShape::Hidden && (blink_visible || !has_focus);
         CursorLook { point: cursor.point, shape, show, block: show && shape == CursorShape::Block }
     }
@@ -432,7 +429,15 @@ impl PaneView<'_> {
 
     /// The hover pill of a block whose first row is at `y0`: its status and duration, then
     /// copy and collapse buttons.
-    fn draw_block_pill(&self, list: &mut DrawList, span: &BlockSpan, block: &Block, y0: f32, color: Option<Color>, hits: &mut Vec<(Rect, Hit)>) {
+    fn draw_block_pill(
+        &self,
+        list: &mut DrawList,
+        span: &BlockSpan,
+        block: &Block,
+        y0: f32,
+        color: Option<Color>,
+        hits: &mut Vec<(Rect, Hit)>,
+    ) {
         let (s, ui, theme, clip) = (self.s, self.ui, self.theme, self.clip);
         let id = self.id;
         let status = match (block.state, block.exit_code) {
@@ -449,8 +454,7 @@ impl PaneView<'_> {
                 format!("\u{f00d} exit {code} · {}", format_duration(d))
             },
         };
-        let collapsible = block.state == BlockState::Done
-            && span.output_start.is_some_and(|o| o <= span.end);
+        let collapsible = block.state == BlockState::Done && span.output_start.is_some_and(|o| o <= span.end);
         let collapsed = self.st.blocks.collapsed.contains(&span.id);
         let mut buttons = vec![('\u{f0c5}', Hit::BlockCopy { pane: id, block: span.id })];
         if collapsible || collapsed {
@@ -472,7 +476,15 @@ impl PaneView<'_> {
             let br = Rect::new(bx, py, btn, pill_h);
             let is_hover = self.hovered.as_ref() == Some(&hit);
             if is_hover {
-                list.rect_clipped(br.x + 2.0 * s, br.y + 2.0 * s, br.w - 4.0 * s, br.h - 4.0 * s, theme.chrome_background, (br.h - 4.0 * s) / 2.0, clip);
+                list.rect_clipped(
+                    br.x + 2.0 * s,
+                    br.y + 2.0 * s,
+                    br.w - 4.0 * s,
+                    br.h - 4.0 * s,
+                    theme.chrome_background,
+                    (br.h - 4.0 * s) / 2.0,
+                    clip,
+                );
             }
             let icon_color = if is_hover { theme.accent } else { theme.foreground };
             list.glyph(GlyphCmd {

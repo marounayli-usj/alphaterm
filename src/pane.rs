@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
@@ -14,7 +14,7 @@ use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::test::TermSize;
 use alacritty_terminal::term::{Config as TermConfig, Term};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor, Rgb};
-use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use winit::event_loop::EventLoopProxy;
 
 use crate::blocks::{Block, Blocks};
@@ -165,15 +165,8 @@ pub struct SpawnOptions<'a> {
 }
 
 impl Pane {
-    pub fn spawn(
-        id: PaneId,
-        opts: &SpawnOptions<'_>,
-        size: GridSize,
-        proxy: EventLoopProxy<UserEvent>,
-    ) -> Result<Pane, String> {
-        let pty = native_pty_system()
-            .openpty(pty_size(&size))
-            .map_err(|e| format!("openpty failed: {e}"))?;
+    pub fn spawn(id: PaneId, opts: &SpawnOptions<'_>, size: GridSize, proxy: EventLoopProxy<UserEvent>) -> Result<Pane, String> {
+        let pty = native_pty_system().openpty(pty_size(&size)).map_err(|e| format!("openpty failed: {e}"))?;
 
         let mut cmd = CommandBuilder::new(opts.shell);
         let kind = ShellKind::of(opts.shell);
@@ -260,10 +253,7 @@ impl Pane {
             shutdown_write
         };
         #[cfg(not(unix))]
-        std::thread::Builder::new()
-            .name(format!("pty-read-{id}"))
-            .spawn(move || read_pty(reader, input_tx))
-            .map_err(|e| e.to_string())?;
+        std::thread::Builder::new().name(format!("pty-read-{id}")).spawn(move || read_pty(reader, input_tx)).map_err(|e| e.to_string())?;
 
         let pending_wakeup = Arc::new(AtomicBool::new(false));
         {
@@ -443,11 +433,7 @@ pub fn split_command(command: &str) -> Vec<String> {
 }
 
 pub fn term_config(scrollback: usize, shape: CursorShape, blink: bool) -> TermConfig {
-    TermConfig {
-        scrolling_history: scrollback,
-        default_cursor_style: CursorStyle { shape, blinking: blink },
-        ..TermConfig::default()
-    }
+    TermConfig { scrolling_history: scrollback, default_cursor_style: CursorStyle { shape, blinking: blink }, ..TermConfig::default() }
 }
 
 fn pty_size(size: &GridSize) -> PtySize {

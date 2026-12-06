@@ -107,7 +107,15 @@ impl App {
             let ty = r.y + ((r.h - ui.height) / 2.0).round();
             let ix = r.x + 8.0 * s;
             let icon_color = if hidden { mix(icon_color, theme.chrome_background, 0.35) } else { icon_color };
-            p.list.glyph(GlyphCmd { x: ix, y: ty + ui.baseline, c: icon, style: FontStyle::Regular, size: FontSize::Ui, color: icon_color, clip: list_clip });
+            p.list.glyph(GlyphCmd {
+                x: ix,
+                y: ty + ui.baseline,
+                c: icon,
+                style: FontStyle::Regular,
+                size: FontSize::Ui,
+                color: icon_color,
+                clip: list_clip,
+            });
             let nx = ix + 2.0 * ui.width + 6.0 * s;
             let mut color = if entry.is_dir { theme.foreground } else { file_color };
             if hidden {

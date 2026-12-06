@@ -26,11 +26,8 @@ impl App {
         let maximized = self.window.as_ref().is_some_and(|w| w.is_maximized());
         let btn_w = (44.0 * s).round();
         let mut x = tb.right();
-        let buttons = [
-            (Hit::Close, '\u{eab8}'),
-            (Hit::Maximize, if maximized { '\u{eabb}' } else { '\u{eab9}' }),
-            (Hit::Minimize, '\u{eaba}'),
-        ];
+        let buttons =
+            [(Hit::Close, '\u{eab8}'), (Hit::Maximize, if maximized { '\u{eabb}' } else { '\u{eab9}' }), (Hit::Minimize, '\u{eaba}')];
         for (hit, icon) in buttons {
             x -= btn_w;
             let r = Rect::new(x, tb.y, btn_w, tb.h);
@@ -94,7 +91,8 @@ impl App {
             if active {
                 // Extend below the bar and clip, so only the top corners are rounded. The tab
                 // takes its pane's background, which a profile may have changed.
-                let bg = self.panes.get(&self.tabs[i].focused).and_then(|pane| pane.theme.as_ref()).map_or(p.theme.background, |t| t.background);
+                let bg =
+                    self.panes.get(&self.tabs[i].focused).and_then(|pane| pane.theme.as_ref()).map_or(p.theme.background, |t| t.background);
                 p.list.rect_clipped(r.x, r.y, r.w, r.h + radius, with_alpha(bg, op), radius, clip);
             } else if hover {
                 p.list.rect_clipped(r.x, r.y + 2.0 * s, r.w, r.h - 6.0 * s, with_alpha(p.theme.chrome_highlight, 0.6), radius, clip);

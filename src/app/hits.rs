@@ -2,9 +2,9 @@
 
 use winit::window::Window;
 
-use super::helpers::is_text_file;
-use super::types::{Drag, EntryDrag, Hit, CURSOR_SHAPES};
 use super::App;
+use super::helpers::is_text_file;
+use super::types::{CURSOR_SHAPES, Drag, EntryDrag, Hit};
 use crate::config;
 use crate::font::FontSize;
 use crate::pane::PaneId;

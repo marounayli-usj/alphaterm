@@ -2,7 +2,7 @@
 
 use super::text::{char_cells, draw_text, text_width};
 use crate::app::{App, Hit};
-use crate::config::{with_alpha, Color, Theme};
+use crate::config::{Color, Theme, with_alpha};
 use crate::draw::{Clip, DrawList, GlyphCmd, NO_CLIP};
 use crate::font::{CellMetrics, FontSize, FontStyle};
 use crate::layout::Rect;
@@ -225,7 +225,14 @@ impl Painter<'_> {
         let s = self.s;
         for i in 1..=style.shadows {
             let e = i as f32 * 3.0 * s;
-            self.list.rounded(r.x - e, r.y - e + 4.0 * s, r.w + 2.0 * e, r.h + 2.0 * e, style.shadow_radius + e, [0.0, 0.0, 0.0, style.shadow_alpha]);
+            self.list.rounded(
+                r.x - e,
+                r.y - e + 4.0 * s,
+                r.w + 2.0 * e,
+                r.h + 2.0 * e,
+                style.shadow_radius + e,
+                [0.0, 0.0, 0.0, style.shadow_alpha],
+            );
         }
         self.list.rounded(r.x - 1.0, r.y - 1.0, r.w + 2.0, r.h + 2.0, style.border_radius, self.theme.chrome_highlight);
         self.list.rounded(r.x, r.y, r.w, r.h, style.radius, style.background);

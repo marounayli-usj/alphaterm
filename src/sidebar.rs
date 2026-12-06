@@ -6,7 +6,7 @@ use std::time::Instant;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use winit::event_loop::EventLoopProxy;
 
-use crate::config::{rgb, Color};
+use crate::config::{Color, rgb};
 use crate::pane::UserEvent;
 
 #[derive(Debug, Clone)]

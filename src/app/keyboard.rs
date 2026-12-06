@@ -6,8 +6,8 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
-use super::helpers::spawn_detached;
 use super::App;
+use super::helpers::spawn_detached;
 use crate::layout::Axis;
 
 impl App {
@@ -19,9 +19,7 @@ impl App {
         let only_shift = mods.shift_key() && !mods.control_key() && !mods.alt_key() && !mods.super_key();
         let only_ctrl = mods.control_key() && !mods.shift_key() && !mods.alt_key() && !mods.super_key();
         let only_alt = mods.alt_key() && !mods.shift_key() && !mods.control_key() && !mods.super_key();
-        let alt_screen = self
-            .focused_pane()
-            .is_some_and(|p| p.state.lock().term.mode().contains(TermMode::ALT_SCREEN));
+        let alt_screen = self.focused_pane().is_some_and(|p| p.state.lock().term.mode().contains(TermMode::ALT_SCREEN));
 
         if mods.is_empty() && key == Key::Named(NamedKey::Escape) && self.close_popup_on_escape() {
             return true;

@@ -27,9 +27,7 @@ pub fn encode_key(key: &Key, key_plain: &Key, text: Option<&str>, mods: Modifier
             format!("\x1b[{letter}").into_bytes()
         }
     };
-    let tilde_key = |n: u8| -> Vec<u8> {
-        if m > 1 { format!("\x1b[{n};{m}~").into_bytes() } else { format!("\x1b[{n}~").into_bytes() }
-    };
+    let tilde_key = |n: u8| -> Vec<u8> { if m > 1 { format!("\x1b[{n};{m}~").into_bytes() } else { format!("\x1b[{n}~").into_bytes() } };
     let f1_4 = |letter: char| -> Vec<u8> {
         if m > 1 { format!("\x1b[1;{m}{letter}").into_bytes() } else { format!("\x1bO{letter}").into_bytes() }
     };

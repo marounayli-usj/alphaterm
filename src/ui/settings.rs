@@ -1,8 +1,8 @@
 //! The appearance panel.
 
 use super::painter::{Painter, PanelStyle};
-use crate::app::{App, Field, Hit, Slider, CURSOR_SHAPES};
-use crate::config::{rgb, with_alpha, ColorsConfig, Preset, ACCENTS, PRESETS};
+use crate::app::{App, CURSOR_SHAPES, Field, Hit, Slider};
+use crate::config::{ACCENTS, ColorsConfig, PRESETS, Preset, rgb, with_alpha};
 use crate::draw::{DrawList, LAYER_CONTENT, LAYER_MODAL};
 use crate::font::FontSize;
 use crate::layout::Rect;
@@ -190,7 +190,13 @@ impl App {
             } else {
                 with_alpha(theme.chrome_highlight, 0.55)
             };
-            let fg = if confirm { theme.chrome_background } else if del_hover { theme.error } else { theme.foreground };
+            let fg = if confirm {
+                theme.chrome_background
+            } else if del_hover {
+                theme.error
+            } else {
+                theme.foreground
+            };
             p.text_button(del, 6.0 * s, Some(bg), del_text, del.y + 5.0 * s, fg);
             p.hit(del, Hit::SettingsDeleteProfile);
             let r = Rect::new(l.x0 + l.label_w, del.y, del.x - 8.0 * s - l.x0 - l.label_w, field_h);
@@ -267,7 +273,8 @@ impl App {
             p.label(l.x0, y, row_h, name, l.label_w);
             let (min, max, _) = slider.range();
             let t = ((value - min) / (max - min)).clamp(0.0, 1.0);
-            let track = Rect::new(l.x0 + l.label_w, y + row_h / 2.0 - 2.0 * s, l.inner_w - l.label_w - value_w - 12.0 * s, (4.0 * s).round());
+            let track =
+                Rect::new(l.x0 + l.label_w, y + row_h / 2.0 - 2.0 * s, l.inner_w - l.label_w - value_w - 12.0 * s, (4.0 * s).round());
             p.list.rounded(track.x, track.y, track.w, track.h, track.h / 2.0, p.theme.chrome_highlight);
             p.list.rounded(track.x, track.y, track.w * t, track.h, track.h / 2.0, p.theme.accent);
             let knob = (14.0 * s).round();

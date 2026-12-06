@@ -50,8 +50,8 @@ impl App {
             self.show_toast("A profile needs a name");
             return;
         }
-        let taken = new.eq_ignore_ascii_case("default")
-            || self.config.profile_names.iter().any(|n| *n != old && n.eq_ignore_ascii_case(&new));
+        let taken =
+            new.eq_ignore_ascii_case("default") || self.config.profile_names.iter().any(|n| *n != old && n.eq_ignore_ascii_case(&new));
         if taken {
             self.show_toast(format!("There is already a profile named \u{201c}{new}\u{201d}"));
             return;

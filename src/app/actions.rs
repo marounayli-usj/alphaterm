@@ -6,8 +6,8 @@ use std::path::Path;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::{ClipboardType, TermMode};
 
-use super::helpers::{clear_line, runtime_dir, shell_quote, spawn_detached, typed_input, which};
 use super::App;
+use super::helpers::{clear_line, runtime_dir, shell_quote, spawn_detached, typed_input, which};
 use crate::blocks;
 use crate::input;
 use crate::links::{Link, LinkTarget};
@@ -94,7 +94,8 @@ impl App {
             },
             _ => {
                 let quoted = shell_quote(kind, &dir.to_string_lossy());
-                let command = if kind == ShellKind::PowerShell { format!("Set-Location -LiteralPath {quoted}") } else { format!(" cd -- {quoted}") };
+                let command =
+                    if kind == ShellKind::PowerShell { format!("Set-Location -LiteralPath {quoted}") } else { format!(" cd -- {quoted}") };
                 pane.write(format!("{}{command}\r", clear_line(kind)));
             },
         }
@@ -147,13 +148,7 @@ impl App {
             let id = match block {
                 Some(id) => Some(id),
                 // The most recent finished block.
-                None => st
-                    .blocks
-                    .map
-                    .values()
-                    .filter(|b| b.state == blocks::BlockState::Done)
-                    .map(|b| b.id)
-                    .max(),
+                None => st.blocks.map.values().filter(|b| b.state == blocks::BlockState::Done).map(|b| b.id).max(),
             };
             id.and_then(|id| {
                 let mark = blocks::find_mark(term, id, bottom, usize::MAX)?;
@@ -183,11 +178,8 @@ impl App {
         let prompts = blocks::all_prompt_lines(&st.term, &st.blocks);
         let offset = st.term.grid().display_offset() as i32;
         let top = -offset;
-        let target = if direction < 0 {
-            prompts.iter().rev().find(|l| l.0 < top).copied()
-        } else {
-            prompts.iter().find(|l| l.0 > top).copied()
-        };
+        let target =
+            if direction < 0 { prompts.iter().rev().find(|l| l.0 < top).copied() } else { prompts.iter().find(|l| l.0 > top).copied() };
         match target {
             Some(line) => {
                 let new_offset = (-line.0).max(0);

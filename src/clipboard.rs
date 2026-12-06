@@ -19,8 +19,7 @@ impl Clipboard {
         {
             if let Some(RawDisplayHandle::Wayland(wl)) = display {
                 // SAFETY: the caller keeps the Wayland display alive; see `App::exiting`.
-                let (selection, clipboard) =
-                    unsafe { copypasta::wayland_clipboard::create_clipboards_from_external(wl.display.as_ptr()) };
+                let (selection, clipboard) = unsafe { copypasta::wayland_clipboard::create_clipboards_from_external(wl.display.as_ptr()) };
                 return Some(Clipboard::from_parts(Box::new(clipboard), Some(Box::new(selection))));
             }
             use copypasta::x11_clipboard::{Primary, X11ClipboardContext};

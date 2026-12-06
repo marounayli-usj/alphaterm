@@ -165,10 +165,7 @@ impl Scanner {
                         },
                         _ => {
                             // Copy a run of payload bytes at once.
-                            let run_end = input[i..]
-                                .iter()
-                                .position(|&c| matches!(c, 0x07 | 0x1b | 0x18 | 0x1a))
-                                .map_or(len, |p| i + p);
+                            let run_end = input[i..].iter().position(|&c| matches!(c, 0x07 | 0x1b | 0x18 | 0x1a)).map_or(len, |p| i + p);
                             if self.buf.len() < MAX_CAPTURE {
                                 self.buf.push(b);
                                 self.buf.extend_from_slice(&input[i..run_end]);
@@ -201,10 +198,7 @@ impl Scanner {
                             self.state = State::Ground;
                         },
                         _ => {
-                            let run_end = input[i..]
-                                .iter()
-                                .position(|&c| matches!(c, 0x1b | 0x18 | 0x1a))
-                                .map_or(len, |p| i + p);
+                            let run_end = input[i..].iter().position(|&c| matches!(c, 0x1b | 0x18 | 0x1a)).map_or(len, |p| i + p);
                             if self.buf.len() < MAX_CAPTURE {
                                 self.buf.push(b);
                                 self.buf.extend_from_slice(&input[i..run_end]);

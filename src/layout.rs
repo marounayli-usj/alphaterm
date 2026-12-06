@@ -30,7 +30,6 @@ impl Rect {
     pub fn clip(&self) -> [f32; 4] {
         [self.x, self.y, self.right(), self.bottom()]
     }
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,12 +78,7 @@ impl Node {
     pub fn split(&mut self, target: PaneId, new: PaneId, axis: Axis) -> bool {
         match self {
             Node::Leaf(id) if *id == target => {
-                *self = Node::Split {
-                    axis,
-                    ratio: 0.5,
-                    a: Box::new(Node::Leaf(target)),
-                    b: Box::new(Node::Leaf(new)),
-                };
+                *self = Node::Split { axis, ratio: 0.5, a: Box::new(Node::Leaf(target)), b: Box::new(Node::Leaf(new)) };
                 true
             },
             Node::Leaf(_) => false,
@@ -110,7 +104,11 @@ impl Node {
         match (self, path.split_first()) {
             (Node::Split { ratio, .. }, None) => *ratio = value.clamp(0.1, 0.9),
             (Node::Split { a, b, .. }, Some((first, rest))) => {
-                if *first == 0 { a.set_ratio(rest, value) } else { b.set_ratio(rest, value) }
+                if *first == 0 {
+                    a.set_ratio(rest, value)
+                } else {
+                    b.set_ratio(rest, value)
+                }
             },
             _ => {},
         }

@@ -9,10 +9,10 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+use alacritty_terminal::Term;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags, Hyperlink};
-use alacritty_terminal::Term;
 
 const MARK_PREFIX: &str = "myterm:block:";
 
@@ -156,17 +156,20 @@ impl Blocks {
                 self.next_id
             },
         };
-        self.map.insert(id, Block {
+        self.map.insert(
             id,
-            state: BlockState::Prompt,
-            prompt_lines: 0,
-            prompt_tail: String::new(),
-            command_lines: None,
-            command: String::new(),
-            exit_code: None,
-            started: None,
-            finished: None,
-        });
+            Block {
+                id,
+                state: BlockState::Prompt,
+                prompt_lines: 0,
+                prompt_tail: String::new(),
+                command_lines: None,
+                command: String::new(),
+                exit_code: None,
+                started: None,
+                finished: None,
+            },
+        );
         self.current = Some(id);
         self.in_prompt = true;
         self.newlines_in_prompt = 0;
@@ -349,10 +352,7 @@ pub fn output_text<T>(term: &Term<T>, span: &BlockSpan) -> Option<String> {
     if start > span.end {
         return Some(String::new());
     }
-    let text = term.bounds_to_string(
-        Point::new(start, Column(0)),
-        Point::new(span.end, Column(term.columns() - 1)),
-    );
+    let text = term.bounds_to_string(Point::new(start, Column(0)), Point::new(span.end, Column(term.columns() - 1)));
     Some(text.trim_end().to_string())
 }
 
@@ -361,7 +361,11 @@ pub fn output_text<T>(term: &Term<T>, span: &BlockSpan) -> Option<String> {
 pub enum RowSource {
     Line(Line),
     /// Placeholder for a collapsed block's output.
-    Collapsed { block: u32, hidden: usize, line: Line },
+    Collapsed {
+        block: u32,
+        hidden: usize,
+        line: Line,
+    },
     Empty,
 }
 

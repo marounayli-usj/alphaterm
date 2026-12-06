@@ -6,9 +6,9 @@ use std::time::Instant;
 use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::term::TermMode;
 
+use super::App;
 use super::helpers::{clear_line, cursor_shape, grid_size, shell_command, shell_quote, typed_input, which, write_integration_files};
 use super::types::{Drag, DropAction, EntryDrag};
-use super::App;
 use crate::config::{self, Theme};
 use crate::font::DEFAULT_FONT;
 use crate::layout::{Axis, Node, Rect, Tab};
