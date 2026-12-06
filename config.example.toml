@@ -31,8 +31,9 @@ stop_blinking_after = 15.0
 visible = true
 width = 250
 show_hidden = true
-# Opened by the button next to the folder name ("dolphin", "nemo", ...).
-file_manager = "dolphin"
+# Opened by the button next to the folder name ("dolphin", "nautilus", ...). Empty: the
+# system default.
+file_manager = ""
 # Editor for text files dragged from the panel onto a terminal. Empty: $VISUAL, $EDITOR,
 # then nano or vim.
 editor = ""

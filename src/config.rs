@@ -123,8 +123,8 @@ pub struct SidebarConfig {
     /// Width in logical pixels.
     pub width: f32,
     pub show_hidden: bool,
-    /// Program the header button opens the folder with. Falls back to the system default
-    /// (`xdg-open`) when it is not installed.
+    /// Program the header button opens the folder with. Empty, or not installed, means the
+    /// system default (`xdg-open`, or Explorer on Windows).
     pub file_manager: String,
     /// Terminal editor for files dragged onto a pane. Empty means `$VISUAL`, `$EDITOR`, then
     /// nano or vim, whichever is installed.
@@ -133,7 +133,7 @@ pub struct SidebarConfig {
 
 impl Default for SidebarConfig {
     fn default() -> Self {
-        Self { visible: true, width: 250.0, show_hidden: true, file_manager: "dolphin".into(), editor: String::new() }
+        Self { visible: true, width: 250.0, show_hidden: true, file_manager: String::new(), editor: String::new() }
     }
 }
 

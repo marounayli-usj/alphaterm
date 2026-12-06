@@ -1,14 +1,16 @@
 # alphaterm
 
-A GPU-rendered terminal for Linux (Wayland and X11, made with KDE Plasma in mind), written in Rust on top of `alacritty_terminal`.
+A GPU-rendered terminal for Linux (Wayland and X11), written in Rust on top of `alacritty_terminal`. Windows support is experimental, and macOS is not supported.
+
+![alphaterm with two panes, command blocks and the folder panel](assets/screenshot.png)
 
 - Tabs and split panes in a borderless window. The tab bar doubles as the title bar: drag it to move the window, double-click it to maximize.
-- A folder panel on the right that follows the shell's working directory. Click a folder to `cd` into it; click a file to open it with its default app. The button next to the folder name opens the folder in Dolphin (set `file_manager` under `[sidebar]` to use another one).
+- A folder panel on the right that follows the shell's working directory. Click a folder to `cd` into it; click a file to open it with its default app. The button next to the folder name opens the folder in your file manager (set `file_manager` under `[sidebar]` to pick one).
 - A git branch, ahead/behind and change counts in the status bar.
 - Command blocks: each command gets a green, red or blue (running) gutter and a separator. Hover over a block to see its duration, copy its output, or collapse it.
 - Ctrl+click on URLs and file paths. `path:line:col` opens in VS Code at that line.
 - Inline images (kitty graphics protocol and iTerm2 `imgcat`).
-- Tokyo Night colors, JetBrainsMono Nerd Font, 92% opacity with KDE blur.
+- Tokyo Night colors, JetBrainsMono Nerd Font, 92% opacity with background blur on KDE Plasma.
 - Icons with any font: if the font you pick is not a Nerd Font, alphaterm draws icons from a built-in copy of Symbols Nerd Font, both in its own interface and in program output.
 
 ## Install
@@ -29,7 +31,7 @@ To build it yourself, cross-compile from Linux with `./build-windows.sh` (needs 
 
 ### Releases
 
-Every push to `main` publishes a release: GitHub Actions runs the tests, builds the Windows setup wizard and attaches it to a new GitHub Release. Only the newest 5 releases are kept; older ones and their tags are deleted. Versions are major.minor from `Cargo.toml` with the build number as the patch (`0.1.12`, `0.1.13`, ...), so bump major or minor in `Cargo.toml` to start a new series. To publish again without a new commit, use **Run workflow** on the Release workflow in the Actions tab.
+Pushing a version tag publishes a release: GitHub Actions runs the tests, builds the Windows setup wizard and attaches it to a new GitHub Release. Set `version` in `Cargo.toml`, commit, then push a matching tag (`git tag v0.2.0 && git push origin v0.2.0`). The release fails if the tag and `Cargo.toml` disagree.
 
 ## Keys
 
@@ -101,6 +103,24 @@ The arrow next to the + button lists Default and every profile. Picking one (or 
 ## Shell integration
 
 For bash, alphaterm starts the shell with `--rcfile`, pointing at a small script that first sources your `~/.bashrc` and then adds OSC 133 prompt marks and OSC 7 directory reports. Your dotfiles are not modified. To turn it off, set `integration = false` under `[shell]`.
+
+## Development
+
+```sh
+cargo run                 # debug build (dependencies are optimized, so it stays fast)
+cargo test
+cargo fmt                 # CI checks formatting (settings in rustfmt.toml)
+cargo clippy --all-targets -- -D warnings
+```
+
+Builds with the `test-harness` feature can be driven by environment variables, which is handy for checking a change without touching the keyboard. For example, this types a command, waits, and saves a screenshot of the window:
+
+```sh
+ALPHATERM_TEST_INPUT='ls --color\r' ALPHATERM_SCREENSHOT=/tmp/shot.png \
+  cargo run --features test-harness
+```
+
+See `src/app/test_harness.rs` for the scripted steps (splits, tabs, clicks, typing). Normal builds ignore these variables.
 
 ## License
 
