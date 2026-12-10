@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something new or a change to how alphaterm works.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe what you are trying to do and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could alphaterm help?
+      description: Your idea for how it could work. If another terminal already does this, say which one.

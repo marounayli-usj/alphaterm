@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a new tab
+        2. Run `ls`
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: alphaterm version
+      description: The release you installed, or the commit you built from.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Arch Linux, Ubuntu 24.04, Windows 11 ...
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop and display server
+      placeholder: KDE Plasma on Wayland, GNOME on X11, Sway ...
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and gpu_backend setting
+      placeholder: AMD RX 6600, gpu_backend = "auto"
+  - type: input
+    id: shell
+    attributes:
+      label: Shell
+      placeholder: bash, zsh, fish, pwsh ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Run `RUST_LOG=debug alphaterm` from another terminal and paste anything that looks related.
+      render: text
