@@ -60,7 +60,15 @@ impl GitWorker {
 fn status(dir: &PathBuf) -> Option<GitInfo> {
     // A repository's own config can name programs for `git status` to run (core.fsmonitor), and
     // the status bar runs it in whatever folder the shell visits, so turn that off.
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    // Without this, Windows opens a console window for every status check.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
         .args(["-c", "core.fsmonitor=false"])
         .arg("--no-optional-locks")
         .arg("-C")
