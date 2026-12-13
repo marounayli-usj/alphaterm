@@ -7,6 +7,7 @@
 if ($global:__alphaterm_integrated) { return }
 $global:__alphaterm_integrated = $true
 $global:__alphaterm_ran = $false
+$global:__alphaterm_redraw = $false
 $global:__alphaterm_original_prompt = $function:prompt
 
 function global:__alphaterm_osc([string]$payload) {
@@ -36,10 +37,17 @@ function global:prompt {
         $out += __alphaterm_osc "7;file://$env:COMPUTERNAME$url"
         $out += __alphaterm_osc "9;9;`"$native`""
     }
-    $out += __alphaterm_osc '133;A'
-    $out += & $global:__alphaterm_original_prompt
-    $out += __alphaterm_osc '133;B'
-    $out
+    # An in-place redraw is already on its own line, so alphaterm must not start another one.
+    if ($global:__alphaterm_redraw) {
+        $global:__alphaterm_redraw = $false
+        $out += __alphaterm_osc '133;A;inplace=1'
+    } else {
+        $out += __alphaterm_osc '133;A'
+    }
+    # Written now, not returned: prompts such as conda's print part of themselves with Write-Host,
+    # and that text has to come after the mark to count as prompt instead of command output.
+    [Console]::Write($out)
+    "$(& $global:__alphaterm_original_prompt)$(__alphaterm_osc '133;B')"
 }
 
 if (Get-Module -Name PSReadLine) {
@@ -65,6 +73,7 @@ if (Get-Module -Name PSReadLine) {
             Remove-Item -LiteralPath $file -Force
             if ($dir) { Set-Location -LiteralPath $dir }
         }
+        $global:__alphaterm_redraw = $true
         [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
     }
 }

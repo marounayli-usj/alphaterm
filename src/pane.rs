@@ -672,10 +672,8 @@ fn handle_osc(st: &mut PaneState, processor: &mut Processor, payload: &[u8], eve
             let mut fields = rest.split(';');
             match fields.next() {
                 Some(kind) if kind.starts_with('A') => {
-                    // Start prompts on a fresh line even if the last output had no newline.
-                    if st.term.grid().cursor.point.column.0 != 0 {
-                        processor.advance(&mut st.term, b"\r\n");
-                    }
+                    let column = st.term.grid().cursor.point.column.0;
+                    processor.advance(&mut st.term, prompt_line_start(column, fields));
                     // If the click came in between commands, there is no prompt to replace yet; the
                     // flag then waits for the prompt that follows the queued Enter.
                     if st.replace_prompt && st.blocks.waiting_prompt().is_some() {
@@ -713,6 +711,21 @@ fn handle_osc(st: &mut PaneState, processor: &mut Processor, payload: &[u8], eve
             }
         },
         _ => {},
+    }
+}
+
+/// What to print before a prompt, given the cursor's column and the options of its `133;A` mark.
+///
+/// Prompts start on a fresh line even if the last output had no newline. PowerShell redraws one in
+/// place (`inplace=1`) after blanking its line with spaces, and ConPTY can pass the mark on while
+/// the cursor is still at the end of those, so then only return to the start of the line.
+fn prompt_line_start<'a>(column: usize, mut options: impl Iterator<Item = &'a str>) -> &'static [u8] {
+    if column == 0 {
+        b""
+    } else if options.any(|o| o == "inplace=1") {
+        b"\r"
+    } else {
+        b"\r\n"
     }
 }
 
@@ -782,6 +795,13 @@ mod tests {
             cmd,
             r". ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 -LiteralPath 'C:\Users\it''s me\alphaterm\powershell-integration.ps1')))"
         );
+    }
+
+    #[test]
+    fn prompts_start_on_their_own_line() {
+        assert_eq!(prompt_line_start(0, "".split(';')), b"");
+        assert_eq!(prompt_line_start(7, "".split(';')), b"\r\n");
+        assert_eq!(prompt_line_start(7, "aid=1;inplace=1".split(';')), b"\r");
     }
 
     #[test]
